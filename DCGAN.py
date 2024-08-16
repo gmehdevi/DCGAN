@@ -113,7 +113,6 @@ class TiffDataset(Dataset):
         
         
         image = torch.tensor(np.array(image), dtype=torch.float32).permute(2, 0, 1)
-        print(img_numpy.shape)
 
         if self.transform:
             image = self.transform(image)
