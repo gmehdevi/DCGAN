@@ -1,11 +1,7 @@
 import rasterio as rio
-
 import numpy as np
-
 import os
-
 import numpy as np
-
 from PIL import Image
 
 images_folder = '/home/pheuw/SpaceTrees/snimky_patch_256_v8_hm_prekryv_05'
@@ -16,7 +12,6 @@ output_image_folder_7_channel = '/home/pheuw/SpaceTrees/snimky_s_mask_patch_256_
 
 output_image_folder_4_channel = '/home/pheuw/SpaceTrees/snimky_s_mask_patch_256_v8_hm_prekryv_05_4_channel'
 
-# For 4 channel datasetare there supposed to be different classes? I dont think there are any in the celeba dataset.
 def save_combined_RGB_image_mask(image_path, mask_path, output_path):
     '''
     Saves a combined image with the mask as the last channel in a numpy array to output_path as a .tif file.
@@ -28,7 +23,7 @@ def save_combined_RGB_image_mask(image_path, mask_path, output_path):
             image = src.read()
             meta = src.meta
     
-    image = image[[4, 3, 2], :, :]
+    image = image[[3, 2, 1], :, :]
     
     if mask_path.endswith(".tif"):
         with rio.open(mask_path) as src:
@@ -47,6 +42,16 @@ def save_combined_RGB_image_mask(image_path, mask_path, output_path):
 
 
 # For 7 channel dataset
+'''
+The 7 channels of the tif file are:
+1. Coastal aerosol
+2. Blue
+3. Green
+4. Red
+5. Vegetation red edge
+6. NIR
+7. Mask
+'''
 def save_combined_image_mask(image_path, mask_path, output_path):
     '''
     Saves a combined image with the mask as the last channel in a numpy array to output_path as a .tif file.
@@ -68,7 +73,7 @@ def save_combined_image_mask(image_path, mask_path, output_path):
     meta['count'] = combined.shape[0]
     
     # Save the combined image
-    output_path = os.path.join(output_image_folder, image_filename)
+    # output_path = os.path.join(output_path, image_filename)
     print(f"Saving {output_path}")
     with rio.open(output_path, 'w', **meta) as dst:
         dst.write(combined)
@@ -149,13 +154,13 @@ def save_dir_to_png(input_dir, output_dir):
     if not os.path.exists(output_dir):
         os.makedirs(output_dir)
         
-    # for image_filename in os.listdir(input_dir):
-    #     if image_filename.endswith(".tif"):
-    #         image_path = os.path.join(input_dir, image_filename)
-    #         output_path = os.path.join(output_dir, image_filename)
-    #         convert_6_channel_to_png(image_path, output_path)
+    for image_filename in os.listdir(input_dir):
+        if image_filename.endswith(".tif"):
+            image_path = os.path.join(input_dir, image_filename)
+            output_path = os.path.join(output_dir, image_filename)
+            convert_6_channel_to_png(image_path, output_path)
 
-    #check for integrity remove if corrupted
+    #check for integrity and remove if corrupted
     for image_filename in os.listdir(output_dir):
         image_path = os.path.join(output_dir, image_filename)
         try:
@@ -182,7 +187,8 @@ if __name__ == "__main__":
             seven_channel_path = os.path.join(output_image_folder_7_channel, image_filename)
 
             try:
-                process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path)
+                # process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path)
+                save_combined_image_mask(image_path, mask_path, seven_channel_path)
             except Exception as e:
                 print(f"Error processing {image_filename}: {e}")
             continue

@@ -4,7 +4,6 @@ from configparser import ConfigParser
 from torchvision import transforms
 import torch
 
-
 image_size = 256
 
 nc = 4
@@ -19,6 +18,15 @@ param_grid = {
     'batch_size': [16, 32, 64],
     'num_epochs': [5, 10, 20]
 }
+
+
+def SaveParams(params, config):
+    for param in params:
+        config.set('params', param, str(params[param]))
+
+    with open(f"{params['nz']}_{params['ngf']}_{params['ndf']}_{params['lr']}_{params['batch_size']}_{params['num_epochs']}.ini", 'w') as configfile:
+        config.write(configfile)
+
 
 '''
 TODO:
@@ -61,7 +69,15 @@ def main():
 
         dcgan.save(f"{nz}_{ngf}_{ndf}_{lr}_{batch_size}_{num_epochs}")
 
-        dcgan.save_epochs(f"{nz}_{ngf}_{ndf}_{lr}_{batch_size}_{num_epochs}")
+        SaveParams({
+            'nz': nz,
+            'ngf': ngf,
+            'ndf': ndf,
+            'lr': lr,
+            'batch_size': batch_size,
+            'num_epochs': num_epochs
+        }, ConfigParser())
+
 
 if __name__ == '__main__':
     main()
