@@ -13,15 +13,15 @@ https://distill.pub/2016/deconv-checkerboard/
 https://github.com/vdumoulin/conv_arithmetic/blob/master/README.md
 ...
 """
-import os  # For file and directory operations
-import random  # If you plan to use randomness, for example, in label flipping
-import torch  # Core PyTorch library
-import torch.nn as nn  # For building neural network layers
-import torch.optim as optim  # For optimization algorithms like Adam
-from torch.utils.data import Dataset  # For handling datasets
-import torchvision.utils as vutils  # For saving and visualizing images
-import numpy as np  # For numerical operations like log2
-import matplotlib.pyplot as plt  # For plotting loss curves
+import os
+import random
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import Dataset
+import torchvision.utils as vutils
+import numpy as np
+import matplotlib.pyplot as plt
 
 
 
