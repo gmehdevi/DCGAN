@@ -187,8 +187,8 @@ if __name__ == "__main__":
             seven_channel_path = os.path.join(output_image_folder_7_channel, image_filename)
 
             try:
-                # process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path)
-                save_combined_image_mask(image_path, mask_path, seven_channel_path)
+                process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path)
+                # save_combined_image_mask(image_path, mask_path, seven_channel_path)
             except Exception as e:
                 print(f"Error processing {image_filename}: {e}")
             continue

@@ -16,7 +16,6 @@ from DCGAN import DCGAN
 
 ######################################################################
 # Inputs
-# ------
 # 
 # Let’s define some inputs for the run:
 # 
@@ -125,8 +124,7 @@ if __name__ == '__main__':
             plot = visualize_tif_4_channel(images, int(np.floor(np.sqrt(len(images)))))
         elif nc == 7:
             plot = visualize_tif_7_channel(images, int(np.floor(np.sqrt(len(images)))))
-        plot.suptitle('Sample of dataset'), plot.show()
-        
+        plot.savefig("training_sample.png")        
       
         dcgan.train(num_epochs, label_noise=0.2)
         if args.model_path:

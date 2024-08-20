@@ -22,7 +22,7 @@ from torch.utils.data import Dataset
 import torchvision.utils as vutils
 import numpy as np
 import matplotlib.pyplot as plt
-
+from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
 
 
 class Generator(nn.Module):
@@ -190,14 +190,14 @@ class DCGAN(nn.Module):
 
     def generate(self, num_images):
         with torch.no_grad():
-            noise = torch.randn(num_images, nz, 1, 1, device=self.device)
+            noise = torch.randn(num_images, slef.params['nz'], 1, 1, device=self.device)
             gen = self.generator(noise).detach().cpu()
             return gen
 
     # Save some generated images each epoch to visualize the progress
     def save_epochs(self, epoch, path='samples_epochs', size=8):
         with torch.no_grad():
-            noise = torch.randn(size * size, nz, 1, 1, device=self.device)
+            noise = torch.randn(size * size, self.params['nz'], 1, 1, device=self.device)
             gen = self.generator(noise).detach().cpu()
             os.makedirs(path, exist_ok=True)
             if self.dataset.extension == 'tif' or self.dataset.extension == 'tiff':
@@ -213,7 +213,6 @@ class DCGAN(nn.Module):
     def init_with_exisitng_model(self, path):
         #initalize discriminator and generator with existing model
         pass
-
 
     def plot_history(self):
         plt.figure(figsize=(10,5))
