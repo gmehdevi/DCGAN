@@ -25,7 +25,21 @@ class TiffDataset(Dataset):
 
         self.extension = self.image_paths[0].split('.')[-1]
 
-        
+        # Check if all images have the same extension and are not corrupted
+        for img_path in self.image_paths:
+            if img_path.split('.')[-1] != self.extension:
+                raise ValueError("All images must have the same extension")
+            try:
+                if img_path.endswith(('.tif', '.tiff')):
+                    with rasterio.open(img_path) as src:
+                        image = src.read()
+                elif img_path.endswith('.png'):
+                    with Image.open(img_path) as img:
+                        img.verify()
+            except Exception as e:
+                print(f"Removing corrupted image {img_path}: {e}")
+                self.image_paths.remove(img_path)
+
     def __len__(self):
         return len(self.image_paths)
 
@@ -40,7 +54,6 @@ class TiffDataset(Dataset):
                 image = src.read()
                 image = image.astype(np.float32)
                 image = np.moveaxis(image, 0, -1)
-                image = (image - image.min()) / (image.max() - image.min())
         else:
             image = Image.open(img_path)
             image = np.array(image)

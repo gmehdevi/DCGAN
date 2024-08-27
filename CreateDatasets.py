@@ -4,6 +4,10 @@ import os
 import numpy as np
 from PIL import Image
 
+#https://gisgeography.com/sentinel-2-bands-combinations/#:~:text=Sentinel%2D2%20carries%20the%20Multispectral,have%20a%2010%2Dmeter%20resolution.
+#https://gisgeography.com/spectral-signature/
+#https://earth.esa.int/eogateway/documents/20142/37627/GEOSAT-2-Imagery-User-Guide.pdf
+
 images_folder = '/home/pheuw/SpaceTrees/snimky_patch_256_v8_hm_prekryv_05'
 
 mask_folder = '/home/pheuw/SpaceTrees/maska_patch_256_v8_hm_prekryv_05'
@@ -79,41 +83,6 @@ def save_combined_image_mask(image_path, mask_path, output_path):
         dst.write(combined)
 
 
-
-def process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path):
-    '''
-    Opens image and mask once to save the RGB reduced image and mask as 4 channel image
-    and the original image and mask as 7 channel image in their respective output folders
-    '''
-    if image_path.endswith(".tif"):
-        with rio.open(image_path) as src:
-            image = src.read()
-            meta = src.meta
-    
-    
-    # Reduce to RGB located in bands number 4, 3, 2
-    rgb_image = image[[3, 2, 1], :, :]
-
-    if mask_path.endswith(".tif"):
-        with rio.open(mask_path) as src:
-            mask = src.read(1)
-    
-    rgbm_image = np.append(rgb_image, mask[np.newaxis, :, :], axis=0)
-    seven_channel_image = np.append(image, mask[np.newaxis, :, :], axis=0)
-    
-    meta['count'] = rgbm_image.shape[0]
-    
-    print(f'Saving {rgbm_channel_path}')
-    with rio.open(rgbm_channel_path, 'w', **meta) as dst:
-        dst.write(rgbm_image)
-
-    meta['count'] = seven_channel_image.shape[0]
-
-    print(f'Saving {seven_channel_path}')
-    with rio.open(seven_channel_path, 'w', **meta) as dst:
-        dst.write(seven_channel_image)
-
-
 def convert_6_channel_to_png(image_path, output_path):
     '''
     Converts a 6 channel image to a 3 channel image by taking the RGB channels in 4,3,2 order.
@@ -171,12 +140,94 @@ def save_dir_to_png(input_dir, output_dir):
 
 
 
+def process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path, bounds=None):
+    '''
+    Opens image and mask once to save the RGB reduced image and mask as 4 channel image
+    and the original image and mask as 7 channel image in their respective output folders
+    '''
+    if image_path.endswith(".tif"):
+        with rio.open(image_path) as src:
+            image = src.read()
+            meta = src.meta
+    
+    # Reduce to RGB located in bands number 4, 3, 2
+    rgb_image = image[[3, 2, 1], :, :]
+
+    if mask_path.endswith(".tif"):
+        with rio.open(mask_path) as src:
+            mask = src.read(1)
+    
+    rgbm_image = np.append(rgb_image, mask[np.newaxis, :, :], axis=0)
+    seven_channel_image = np.append(image, mask[np.newaxis, :, :], axis=0)
+    
+    if bounds is not None:
+        seven_channel_image = seven_channel_image.astype(np.float32)
+        rgbm_image = rgbm_image.astype(np.float32)
+        
+        # Mask is already normalized
+        for i in range(seven_channel_image.shape[0] - 1):
+            seven_channel_image[i] = (seven_channel_image[i] - bounds[i][0]) / (bounds[i][1] - bounds[i][0])
+        for i in range(rgbm_image.shape[0] - 1):
+            rgbm_image[i] = np.array((rgbm_image[i] - bounds[3-i][0]) / (bounds[3-i][1] - bounds[3-i][0]), dtype=np.float32)
+
+        meta['dtype'] = 'float32' 
+        
+        assert seven_channel_image.min() >= 0 and seven_channel_image.max() <= 1
+        assert rgbm_image.min() >= 0 and rgbm_image.max() <= 1
+    
+    
+    meta['count'] = rgbm_image.shape[0]
+    
+    print(f'Saving {rgbm_channel_path}')
+    with rio.open(rgbm_channel_path, 'w', **meta) as dst:
+        dst.write(rgbm_image)
+
+    meta['count'] = seven_channel_image.shape[0]
+
+    print(f'Saving {seven_channel_path}')
+    with rio.open(seven_channel_path, 'w', **meta) as dst:
+        dst.write(seven_channel_image)
+
+
+def find_total_bounds(image_folder):
+    # Decided to normalize before training on the images for efficiency reasons
+    # Calculate the bounds for normalization
+    # Assumes that the images should be normalized according the max and min values of each channel speerately
+    total_bounds = [(float('inf'), 0)] * 6
+    for image_filename in os.listdir(images_folder):
+        if image_filename.endswith(".tif"):
+            image_path = os.path.join(images_folder, image_filename)
+
+            try:
+                with rio.open(image_path) as src:
+                    image = src.read()
+            except Exception as e:
+                print(f"Error reading {image_filename}: {e}")
+                continue
+
+            tmp_bounds = []
+            for i in range(image.shape[0]):
+                tmp_bounds.append((image[i].min(), image[i].max()))
+
+            for i in range(len(tmp_bounds)): # 6 channels
+                total_bounds[i] = (min(total_bounds[i][0], tmp_bounds[i][0]), max(total_bounds[i][1], tmp_bounds[i][1]))
+    
+    total_bounds.append((0, 1)) # append maks bounds
+    total_bounds = np.array(total_bounds, dtype=np.float32)
+    return total_bounds
+
+
 if __name__ == "__main__":
     if not os.path.exists(output_image_folder_7_channel):
         os.makedirs(output_image_folder_7_channel)
     
     if not os.path.exists(output_image_folder_4_channel):
         os.makedirs(output_image_folder_4_channel)
+    
+    # total_bounds = find_total_bounds(images_folder)
+    # print(f"Normalizng with bounds: {total_bounds}")
+    # Precomputed bounds for the dataset
+    total_bounds = [(0, 64457), (0, 11128), (0, 11097), (0, 11224), (0, 11099), (0, 11049), (0, 1)]
     
     for image_filename in os.listdir(images_folder):
         if image_filename.endswith(".tif"):
@@ -187,10 +238,11 @@ if __name__ == "__main__":
             seven_channel_path = os.path.join(output_image_folder_7_channel, image_filename)
 
             try:
-                process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path)
-                # save_combined_image_mask(image_path, mask_path, seven_channel_path)
+                process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_channel_path, total_bounds)
             except Exception as e:
                 print(f"Error processing {image_filename}: {e}")
-            continue
+                continue
+            
+        
 
     

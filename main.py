@@ -12,7 +12,7 @@ import numpy as np
 from configparser import ConfigParser
 from tkinter.filedialog import askdirectory
 from Dataset import TiffDataset, save_img, visualize_tif_4_channel, visualize_tif_7_channel
-from DCGAN import DCGAN
+from DCGAN import DCGAN, GeneratorLoss, LossWrapper, DiscriminatorLoss, MaskLoss, ImageLevelLoss, WassersteinDisc, WassersteinGen, GradientPenalty
 
 ######################################################################
 # Inputs
@@ -47,7 +47,7 @@ from DCGAN import DCGAN
 #
 ######################################################################
 
-# Overriden by the config file but can be used as default values
+# Overriden by the config file but can be used as default values if the config file is not provided
 # dataroot = "/home/pheuw/SpaceTrees/snimky_patch_256_v8_hm_prekryv_05_png"
 
 # workers = 6
@@ -75,9 +75,8 @@ if __name__ == '__main__':
     print("Random Seed: ", manualSeed)
     random.seed(manualSeed)
     torch.manual_seed(manualSeed)
-    torch.use_deterministic_algorithms(True)
+    torch.use_deterministic_algorithms(False)
 
-  
     torch.cuda.empty_cache()
 
     parser = argparse.ArgumentParser("DCGAN")
@@ -114,23 +113,36 @@ if __name__ == '__main__':
     dataloader = torch.utils.data.DataLoader(dataset, batch_size=batch_size,
                                             shuffle=True, num_workers=workers, pin_memory=True)
 
-    dcgan = DCGAN(dataset, dataloader, image_size, nz, ngf, ndf, nc, lr, loss_function='BCE')
+
+
+    # Current configuration for WGAN-GP
+    # If want to try MaskLoss, instantiate it in ImageLevelLoss for the generator
+    
+    # Discriminator loss functions
+    D_loss_fn = LossWrapper([WassersteinDisc(), GradientPenalty()], [1.0, 1.0])
+
+    # Generator loss functions
+    G_loss_fn = LossWrapper([WassersteinGen()], [1.0])
+    
+    dcgan = DCGAN(dataset, dataloader,
+                  image_size, nz, ngf, ndf, nc, lr,
+                  G_loss_fn, D_loss_fn)
 
     if args.mode == "train":
-      
         # Making sure the images are being correctly loaded
         images = next(iter(dataloader))
         if nc == 4:
             plot = visualize_tif_4_channel(images, int(np.floor(np.sqrt(len(images)))))
         elif nc == 7:
             plot = visualize_tif_7_channel(images, int(np.floor(np.sqrt(len(images)))))
-        plot.savefig("training_sample.png")        
+        plot.savefig("training_sample.png")
       
-        dcgan.train(num_epochs, label_noise=0.2)
+        dcgan.train(num_epochs, label_noise=0.05)
         if args.model_path:
             dcgan.save(args.model_path)
         if args.plot_history:
             dcgan.plot_history()
+            dcgan.plot_disc_probs()
     elif args.mode == "generate":
         if args.model_path:
             dcgan.load(args.model_path)

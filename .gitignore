@@ -1,0 +1,4 @@
+./__pycache__
+samples*
+model*
+training_sample
