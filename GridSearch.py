@@ -50,12 +50,12 @@ def main():
 
     for params in product:
         nz, ngf, ndf, lr, batch_size, num_epochs = params
-        
+
         dataloader = torch.utils.data.DataLoader(dataset, batch_size=batch_size,
                                         shuffle=True, num_workers=6)
 
         print(f"Training with nz={nz}, ngf={ngf}, ndf={ndf}, lr={lr}, batch_size={batch_size}, num_epochs={num_epochs}")
-        
+
         dcgan = DCGAN(
             dataset,
             dataloader,
@@ -66,7 +66,7 @@ def main():
             nc,
             lr,
         )
-        
+
         dcgan.train(num_epochs)
 
         dcgan.save(f"{nz}_{ngf}_{ndf}_{lr}_{batch_size}_{num_epochs}")

@@ -8,13 +8,14 @@ from PIL import Image
 #https://gisgeography.com/spectral-signature/
 #https://earth.esa.int/eogateway/documents/20142/37627/GEOSAT-2-Imagery-User-Guide.pdf
 
-images_folder = '/home/pheuw/SpaceTrees/snimky_patch_256_v8_hm_prekryv_05'
 
-mask_folder = '/home/pheuw/SpaceTrees/maska_patch_256_v8_hm_prekryv_05'
+images_folder = '/media/pheuw/TOSHIBA/Kurovec_data/snimky_patch_256_norm'
 
-output_image_folder_7_channel = '/home/pheuw/SpaceTrees/snimky_s_mask_patch_256_v8_hm_prekryv_05_7_channel'
+mask_folder = '/media/pheuw/TOSHIBA/Kurovec_data/maska_patch_256'
 
-output_image_folder_4_channel = '/home/pheuw/SpaceTrees/snimky_s_mask_patch_256_v8_hm_prekryv_05_4_channel'
+output_image_folder_7_channel = '/media/pheuw/TOSHIBA/Kurovec_data/snimky_s_mask_patch_256_7_channel'
+
+output_image_folder_4_channel = '/media/pheuw/TOSHIBA/Kurovec_data/snimky_s_mask_patch_256_4_channel'
 
 def save_combined_RGB_image_mask(image_path, mask_path, output_path):
     '''
@@ -227,12 +228,19 @@ if __name__ == "__main__":
     # total_bounds = find_total_bounds(images_folder)
     # print(f"Normalizng with bounds: {total_bounds}")
     # Precomputed bounds for the dataset
-    total_bounds = [(0, 64457), (0, 11128), (0, 11097), (0, 11224), (0, 11099), (0, 11049), (0, 1)]
+    # total_bounds = [(0, 64457), (0, 11128), (0, 11097), (0, 11224), (0, 11099), (0, 11049), (0, 1)]
+    total_bounds = [[-1.0,         4.1159487],
+                    [-1.0,         5.412214 ],
+                    [-1.0,         5.742918 ],
+                    [-1.0,         6.850036 ],
+                    [-1.0,         3.9323034],
+                    [-1.0,         3.3860989],
+                    [ 0.0,         1.0      ]]
     
     for image_filename in os.listdir(images_folder):
         if image_filename.endswith(".tif"):
             image_path = os.path.join(images_folder, image_filename)
-            mask_filename = image_filename.split(".tif")[0] + "_mask.tif"
+            mask_filename = image_filename#.split(".tif")[0] + "_mask.tif" # not the case for the new normalized dataset
             mask_path = os.path.join(mask_folder, mask_filename)
             rgbm_channel_path = os.path.join(output_image_folder_4_channel, image_filename)
             seven_channel_path = os.path.join(output_image_folder_7_channel, image_filename)

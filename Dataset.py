@@ -7,7 +7,6 @@ from PIL import Image
 import torchvision.transforms as transforms
 import matplotlib.pyplot as plt
 
-
 class TiffDataset(Dataset):
     '''
     A custom Dataset class for loading Tiff and PNG images.
@@ -24,15 +23,19 @@ class TiffDataset(Dataset):
                     self.image_paths.append((os.path.join(root, file)))
 
         self.extension = self.image_paths[0].split('.')[-1]
-
+        
         # Check if all images have the same extension and are not corrupted
+        # For some reason doesn't exclude all corrupted images
+        # Some will pass the check and interrupt the training
+        # libs tried: rasterio, PIL, tifffile, skimage, cv2
         for img_path in self.image_paths:
             if img_path.split('.')[-1] != self.extension:
                 raise ValueError("All images must have the same extension")
             try:
                 if img_path.endswith(('.tif', '.tiff')):
                     with rasterio.open(img_path) as src:
-                        image = src.read()
+                        _ = src.read()
+                        src.close()
                 elif img_path.endswith('.png'):
                     with Image.open(img_path) as img:
                         img.verify()
@@ -63,6 +66,8 @@ class TiffDataset(Dataset):
         if self.transform:
             image = self.transform(image)
 
+        # print(f"After|min: {image.min()} max: {image.max()}")
+
         return image
     
 ############################# Visualization Utils ########################################    
@@ -86,14 +91,6 @@ def visualize_tif_4_channel(imgs, size):
     '''
     This function visualizes a grid of 4-channel images where the first image is the 3 channel RGB
     and the second image is the 4th channel grayscale mask.
-    The function returns the plot
-
-    Args:
-    - imgs (tensor): A tensor of shape (N, 4, 256, 256), where N is the number of images.
-    - size (number): The size of the grid (size x size) to display the images.
-
-    Returns:
-    - fig: The Matplotlib figure containing the grid of images.
     '''
     num_imgs = size * size
     imgs = imgs[:num_imgs]
@@ -126,20 +123,13 @@ def visualize_tif_7_channel(imgs, size):
     '''
     This function visualizes a grid of 7-channel images. The visualization shows:
     - RGB components in channels 3, 2, 1
-    - Combined image of suspected NIR, NDVI, NDWI from channels 0, 4, 5 (unsure)
+    - Combined image of suspected CoastalAerosol, NIR, RedEdge from channels 0, 4, 5 (unsure)
     - Mask in channel 6
 
     The images are displayed in a grid where each row contains:
     - RGB image
-    - Combined NIR/NDVI/NDWI image
+    - Combined image
     - Mask image
-
-    Args:
-    - imgs (tensor): A tensor of shape (N, 7, 256, 256), where N is the number of images.
-    - size (number): The size of the grid (size x size) to display the images.
-
-    Returns:
-    - fig: The Matplotlib figure containing the grid of images.
     '''
     num_imgs = size * size
     imgs = imgs[:num_imgs]
