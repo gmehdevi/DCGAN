@@ -20,13 +20,10 @@ from Discriminators import AttnDiscriminator as Discriminator
 from utils import weights_init
 
 class SAGAN(nn.Module):
-    def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D, beta1=0.5, beta2=0.999,
-                 loss_function='BCE'):
+    def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D, beta1=0.5, beta2=0.999):
         super(SAGAN, self).__init__()
 
-        loss_functions = {'BCE': nn.BCELoss, 'MSE': nn.MSELoss, 'BCEWithLogits': nn.BCEWithLogitsLoss}
-
-        self.params = { 'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, lr_G: lr_G, 'lr_D': lr_D, 'beta1': beta1, 'beta2': beta2, 'loss_function': loss_function}
+        self.params = { 'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, lr_G: lr_G, 'lr_D': lr_D, 'beta1': beta1, 'beta2': beta2}
 
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.generator = Generator(image_size, nz, ngf, nc).to(self.device)
@@ -35,14 +32,14 @@ class SAGAN(nn.Module):
         self.dataloader = dataloader
         self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr_G, betas=(beta1, beta2))
         self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr_D, betas=(beta1, beta2))
-        self.criterion = loss_functions[loss_function]()
+        self.criterion = nn.BCELoss()
         self.history = {'G_losses': [], 'D_losses': []}
 
         self.generator.apply(weights_init)
         self.discriminator.apply(weights_init)
 
 
-    def train(self, num_epochs, flip_labels=False, label_noise=0, disc_iters=1):
+    def train(self, num_epochs, disc_iters=1, label_noise=0, flip_labels=False, checkpoint=None):
         for epoch in range(num_epochs):
             for i, data in enumerate(self.dataloader, 0):
                 real_images = data.to(self.device)
@@ -64,26 +61,28 @@ class SAGAN(nn.Module):
 
                     output_real = self.discriminator(real_images).view(-1)
                     errD_real = self.criterion(output_real, real_label)
-                    D_x = output_real.mean().item()
 
                     noise = torch.randn(b_size, self.params['nz'], 1, 1, device=self.device)
                     fake_images = self.generator(noise)
 
                     output_fake = self.discriminator(fake_images.detach()).view(-1)
                     errD_fake = self.criterion(output_fake, fake_label)
-                    D_G_z1 = output_fake.mean().item()
 
                     errD = errD_real + errD_fake
                     errD.backward()
                     self.optimizerD.step()
+
+                D_x = output_real.mean().item()
+                D_G_z1 = output_fake.mean().item()
 
                 # Training Generator
                 self.generator.zero_grad()
                 output = self.discriminator(fake_images).view(-1)
                 errG = self.criterion(output, real_label)
                 errG.backward()
-                D_G_z2 = output.mean().item()
                 self.optimizerG.step()
+
+                D_G_z2 = output.mean().item()
 
                 if i % 50 == 0:
                     print(f'[{epoch:3}/{num_epochs:3}][{i:4}/{len(self.dataloader):4}] | '
@@ -94,6 +93,7 @@ class SAGAN(nn.Module):
                 self.history['G_losses'].append(errG.item())
 
             self.save_epochs(epoch)
+
 
     def save(self, path):
         torch.save({
@@ -134,6 +134,4 @@ class SAGAN(nn.Module):
                     plot = visualize_tif_7_channel(gen, size)
                 plot.savefig(f'{path}/samples_epoch_{epoch:03}.png')
             else:
-                vutils.save_image(gen, f'{path}/samples_epoch_{epoch:03}.png', nrow=size, normalize=True)
-
-
+                vutils.save_image(gen, f'{path}/samples_epoch_{epoch:03}.png', nrow=size)

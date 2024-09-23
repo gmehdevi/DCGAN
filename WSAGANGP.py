@@ -29,8 +29,7 @@ class WSAGANGP(nn.Module):
         self.generator.apply(weights_init)
         self.discriminator.apply(weights_init)
 
-
-    def train(self, num_epochs, disc_iters=5):
+    def train(self, num_epochs, disc_iters=1, label_noise=0, flip_labels=False, checkpoint=None):
         for epoch in range(num_epochs):
             for i, data in enumerate(self.dataloader):
                 real_images = data.to(self.device)
@@ -48,6 +47,9 @@ class WSAGANGP(nn.Module):
                     errD.backward()
                     self.optimizerD.step()
 
+                D_x = output_real.mean().item()
+                D_G_z1 = output_fake.mean().item()
+
                 # Train Generator
                 self.generator.zero_grad()
                 fake_images = self.generator(noise)
@@ -56,9 +58,13 @@ class WSAGANGP(nn.Module):
                 errG.backward()
                 self.optimizerG.step()
 
+                D_G_z2 = output_fake.mean().item()
+
                 if i % 50 == 0:
                     print(f'[{epoch}/{num_epochs}][{i}/{len(self.dataloader)}] '
-                          f'Loss_D: {errD.item():.4f} Loss_G: {errG.item():.4f}')
+                        f'Loss_D: {errD.item():.4f} | Loss_G: {errG.item():.4f} | '
+                        f'D(x): {D_x:.4f} | D(G(z)): {D_G_z1:.4f}/{D_G_z2:.4f}')
+
                 self.history['D_losses'].append(errD.item())
                 self.history['G_losses'].append(errG.item())
 
@@ -86,9 +92,9 @@ class WSAGANGP(nn.Module):
             'optimizerD': self.optimizerD.state_dict(),
             'history': self.history,
             'params': self.params
-            
+
         }, path)
-    
+
     def load(self, path):
         checkpoint = torch.load(path, map_location=self.device)
         self.generator.load_state_dict(checkpoint['generator'])
