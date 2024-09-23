@@ -16,12 +16,13 @@ Notes:
 import torch
 import torch.nn as nn
 from Layers import SelfAttn, ResBlockD
+import numpy as np
 
 # Basic DCGAN discriminator (DCGAN)
 class Discriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(Discriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1, bias=False),
             nn.LeakyReLU(0.2, inplace=True),
@@ -30,13 +31,16 @@ class Discriminator(nn.Module):
         current_ndf = ndf
         for _ in range(num_layers):
             layers.extend([
-                nn.Conv2d(current_ndf, current_ndf * 2, kernel_size=4, stride=2, padding=1, bias=False),
+                nn.Conv2d(current_ndf, current_ndf * 2, 4, 2, 1, bias=False),
                 nn.BatchNorm2d(current_ndf * 2),
                 nn.LeakyReLU(0.2, inplace=True),
-                nn.Dropout(0.25),
+                nn.Dropout(0.25)
             ])
             current_ndf *= 2
-        layers.append(nn.Conv2d(current_ndf, 1, kernel_size=4, stride=1, padding=0, bias=False))
+
+        # Use AdaptiveAvgPool2d to reduce spatial dimensions to 1x1
+        layers.append(nn.AdaptiveAvgPool2d(1))
+        layers.append(nn.Conv2d(current_ndf, 1, kernel_size=1, stride=1, padding=0, bias=False))
         if use_sigmoid:
             layers.append(nn.Sigmoid())
         self.model = nn.Sequential(*layers)
@@ -44,11 +48,12 @@ class Discriminator(nn.Module):
     def forward(self, x):
         return self.model(x).view(-1)
 
+
 # Incorporates Spectral Normalization for training stability (SNGAN)
 class SNDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(SNDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(
                 nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1)),
@@ -75,7 +80,7 @@ class SNDiscriminator(nn.Module):
 class AttnDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(AttnDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1),
             nn.LeakyReLU(0.2, inplace=True),
@@ -101,7 +106,7 @@ class AttnDiscriminator(nn.Module):
 class ResDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(ResDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1),
             nn.LeakyReLU(0.2, inplace=True),
@@ -126,7 +131,7 @@ class ResDiscriminator(nn.Module):
 class AttnResDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(AttnResDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1),
             nn.LeakyReLU(0.2, inplace=True),
@@ -153,7 +158,7 @@ class AttnResDiscriminator(nn.Module):
 class SNResDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(SNResDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(
                 nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1)),
@@ -177,11 +182,11 @@ class SNResDiscriminator(nn.Module):
     def forward(self, x):
         return self.model(x).view(-1)
 
-# Combines Spectral Normalization and Self-Attention (SN-SAGAN).
+# Combines Spectral Normalization and Self-Attention (SNSAGAN).
 class SNAttnDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(SNAttnDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(
                 nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1)),
@@ -206,11 +211,11 @@ class SNAttnDiscriminator(nn.Module):
     def forward(self, x):
         return self.model(x).view(-1)
 
-# Integrates Spectral Normalization, Self-Attention, and Residual Blocks (SN-BIGGAN).
+# Integrates Spectral Normalization, Self-Attention, and Residual Blocks (BIGGAN).
 class SNAttnResDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True):
         super(SNAttnResDiscriminator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(
                 nn.Conv2d(nc, ndf, kernel_size=4, stride=2, padding=1)),

@@ -16,12 +16,13 @@ Notes:
 import torch
 import torch.nn as nn
 from Layers import SelfAttn, ResBlockG
+import numpy as np
 
 # Basic generator (DCGAN)
 class Generator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(Generator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False),
             nn.BatchNorm2d(ngf * 8),
@@ -47,7 +48,7 @@ class Generator(nn.Module):
 class UpsampleGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(UpsampleGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False),
             nn.BatchNorm2d(ngf * 8),
@@ -74,7 +75,7 @@ class UpsampleGenerator(nn.Module):
 class SNGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(SNGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(
                 nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False)),
@@ -104,7 +105,7 @@ class SNGenerator(nn.Module):
 class AttnGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(AttnGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False),
             nn.BatchNorm2d(ngf * 8),
@@ -132,7 +133,7 @@ class AttnGenerator(nn.Module):
 class ResGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(ResGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False),
             nn.BatchNorm2d(ngf * 8),
@@ -159,7 +160,7 @@ class ResGenerator(nn.Module):
 class AttnResGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(AttnResGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False),
             nn.BatchNorm2d(ngf * 8),
@@ -189,7 +190,7 @@ class AttnResGenerator(nn.Module):
 class SNAttnResGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(SNAttnResGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(
                 nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0)),
@@ -222,7 +223,7 @@ class SNAttnResGenerator(nn.Module):
 class UpsampleResGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):
         super(UpsampleResGenerator, self).__init__()
-        num_layers = int(torch.log2(torch.tensor(image_size)).item()) - 3
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.ConvTranspose2d(nz, ngf * 8, 4, 1, 0, bias=False),
             nn.BatchNorm2d(ngf * 8),

@@ -43,32 +43,36 @@ class OutputBasedLoss(nn.Module):
     def forward(self, disc_output_real, disc_output_fake):
         return self.loss_fn(disc_output_real, disc_output_fake)
 
-def GradientPenalty(discriminator, real_samples, fake_samples, device='cuda', lambda_gp=10):
+class GradientPenalty(nn.Module):
     '''
         Gradient penalty loss function.
     '''
-    batch_size = real_samples.size(0)
-    epsilon = torch.rand(batch_size, 1, 1, 1, device=device, requires_grad=True)
+    def __init__():
+        super().__init__()
 
-    interpolated = epsilon * real_samples + (1 - epsilon) * fake_samples
-    interpolated.requires_grad_(True)
+    def forward(discriminator, real_samples, fake_samples, device='cuda', lambda_gp=10):
+        batch_size = real_samples.size(0)
+        epsilon = torch.rand(batch_size, 1, 1, 1, device=device, requires_grad=True)
 
-    interpolated_validity = discriminator(interpolated)
+        interpolated = epsilon * real_samples + (1 - epsilon) * fake_samples
+        interpolated.requires_grad_(True)
 
-    gradients = torch.autograd.grad(
-        outputs=interpolated_validity,
-        inputs=interpolated,
-        grad_outputs=torch.ones_like(interpolated_validity, device=device),
-        create_graph=True,
-        retain_graph=True,
-        only_inputs=True
-    )[0]
+        interpolated_validity = discriminator(interpolated)
 
-    gradients = gradients.view(batch_size, -1)
-    gradient_norm = gradients.norm(2, dim=1)
-    gradient_penalty = lambda_gp * ((gradient_norm - 1) ** 2).mean()
+        gradients = torch.autograd.grad(
+            outputs=interpolated_validity,
+            inputs=interpolated,
+            grad_outputs=torch.ones_like(interpolated_validity, device=device),
+            create_graph=True,
+            retain_graph=True,
+            only_inputs=True
+        )[0]
 
-    return gradient_penalty
+        gradients = gradients.view(batch_size, -1)
+        gradient_norm = gradients.norm(2, dim=1)
+        gradient_penalty = lambda_gp * ((gradient_norm - 1) ** 2).mean()
+
+        return gradient_penalty
 
 
 class LossWrapper(nn.Module):
@@ -92,8 +96,7 @@ class LossWrapper(nn.Module):
             elif isinstance(loss_fn, OutputBasedLoss):
                 total_loss += weight * loss_fn(inputs_dict['disc_out_real'], inputs_dict['disc_out_fake'])
             elif isinstance(loss_fn, GradientPenalty):
-                total_loss += weight * loss_fn(inputs_dict['real_images'], inputs_dict['fake_images'],
-                                               inputs_dict['discriminator'])
+                total_loss += weight * loss_fn(inputs_dict['discriminator'], inputs_dict['real_images'], inputs_dict['fake_images'])
             elif isinstance(loss_fn, WassersteinGen):
                 total_loss += weight * loss_fn(inputs_dict['disc_out_fake'])
             elif isinstance(loss_fn, GeneratorLoss):
@@ -168,4 +171,3 @@ class RelGen(LabelBasedLoss):
     def forward(self, disc_output_real, disc_output_fake, real_label, fake_label):
         return (torch.mean((disc_output_fake - torch.mean(disc_output_real) - fake_label)**2) +
                 torch.mean((disc_output_real - torch.mean(disc_output_fake) + real_label)**2)) / 2
-

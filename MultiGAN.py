@@ -34,10 +34,10 @@ import numpy as np
 import matplotlib.pyplot as plt
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 from Generators import UpsampleGenerator as Generator
-# from Discriminators import Discriminator as Discriminator
+from Discriminators import Discriminator as Discriminator
 from utils import weights_init
 
-    
+
 class MultiGAN(nn.Module):
     def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                  G_loss_fn, D_loss_fn, beta1=0.5, beta2=0.999):
@@ -45,7 +45,7 @@ class MultiGAN(nn.Module):
         self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, 'lr_G': lr_G, 'lr_D': lr_D}
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.generator = Generator(image_size, nz, ngf, nc).to(self.device)
-        self.discriminator = Discriminator(image_size, ndf, nc, 'BCE').to(self.device)
+        self.discriminator = Discriminator(image_size, ndf, nc).to(self.device)
 
         self.dataset = dataset
         self.dataloader = dataloader
@@ -113,7 +113,6 @@ class MultiGAN(nn.Module):
                     D_loss.backward()
                     self.optimizerD.step()
 
-                # Compute discriminator output on fake images be
                 D_G_z1 = self.inputs_dict['disc_out_fake'].mean().item()
 
                 # Update Generator
