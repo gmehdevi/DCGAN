@@ -34,17 +34,18 @@ import numpy as np
 import matplotlib.pyplot as plt
 from torch.optim.lr_scheduler import ReduceLROnPlateau
 from Generators import UpsampleGenerator as Generator
-from Discriminators import Discriminator as Discriminator
+# from Discriminators import Discriminator as Discriminator
 from utils import weights_init
 
+    
 class MultiGAN(nn.Module):
     def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                  G_loss_fn, D_loss_fn, beta1=0.5, beta2=0.999):
         super().__init__()
-        self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, 'lr': lr}
+        self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, 'lr_G': lr_G, 'lr_D': lr_D}
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.generator = Generator(image_size, nz, ngf, nc).to(self.device)
-        self.discriminator = Discriminator(image_size, ndf, nc).to(self.device)
+        self.discriminator = Discriminator(image_size, ndf, nc, 'BCE').to(self.device)
 
         self.dataset = dataset
         self.dataloader = dataloader
@@ -176,7 +177,8 @@ class MultiGAN(nn.Module):
         ngf = params['ngf']
         ndf = params['ndf']
         nc = params['nc']
-        lr = params['lr']
+        lr_G = params['lr_G']
+        lr_D = params['lr_D']
 
         G_loss_fn = checkpoint.get('G_loss_fn')
         D_loss_fn = checkpoint.get('D_loss_fn')
@@ -185,7 +187,7 @@ class MultiGAN(nn.Module):
 
         model = cls(
             dataset=dataset, dataloader=dataloader,
-            image_size=image_size,nz=nz,ngf=ngf,ndf=ndf,nc=nc,lr=lr,
+            image_size=image_size,nz=nz,ngf=ngf,ndf=ndf,nc=nc,lr_G=lr_G,lr_D=lr_D,
             G_loss_fn=G_loss_fn, D_loss_fn=D_loss_fn
         )
 

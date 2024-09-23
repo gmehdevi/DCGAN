@@ -10,27 +10,22 @@ from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
 from Generators import AttnGenerator as Generator
 from Discriminators import AttnDiscriminator as Discriminator
 from utils import weights_init
-from LossFunctions import gradient_penalty
+from LossFunctions import GradientPenalty
 
 class WSAGANGP(nn.Module):
-    def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr, beta1=0, beta2=0.9):
+    def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D, beta1=0, beta2=0.9):
+        super(WSAGANGP, self).__init__()
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.nz = nz
         self.generator = Generator(image_size, nz, ngf, nc).to(self.device)
         self.discriminator = Discriminator(image_size, ndf, nc).to(self.device)
         self.dataset = dataset
         self.dataloader = dataloader
-        self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr, betas=(beta1, beta2))
-        self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr, betas=(beta1, beta2))
+        self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr_G, betas=(beta1, beta2))
+        self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr_D, betas=(beta1, beta2))
         self.history = {'G_losses': [], 'D_losses': []}
 
-        self.params = {
-            'nz': nz,
-            'ngf': ngf,
-            'ndf': ndf,
-            'nc': nc
-        }
-
+        self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, 'lr_G': lr_G, 'lr_D': lr_D, 'beta1': beta1, 'beta2': beta2}
         self.generator.apply(weights_init)
         self.discriminator.apply(weights_init)
 
@@ -48,7 +43,7 @@ class WSAGANGP(nn.Module):
                     fake_images = self.generator(noise).detach()
                     output_real = self.discriminator(real_images)
                     output_fake = self.discriminator(fake_images)
-                    gp = gradient_penalty(self.discriminator, real_images, fake_images, self.device)
+                    gp = GradientPenalty(self.discriminator, real_images, fake_images, self.device)
                     errD = -torch.mean(output_real) + torch.mean(output_fake) + gp
                     errD.backward()
                     self.optimizerD.step()
@@ -89,7 +84,9 @@ class WSAGANGP(nn.Module):
             'discriminator': self.discriminator.state_dict(),
             'optimizerG': self.optimizerG.state_dict(),
             'optimizerD': self.optimizerD.state_dict(),
-            'history': self.history
+            'history': self.history,
+            'params': self.params
+            
         }, path)
     
     def load(self, path):
@@ -99,3 +96,4 @@ class WSAGANGP(nn.Module):
         self.optimizerG.load_state_dict(checkpoint['optimizerG'])
         self.optimizerD.load_state_dict(checkpoint['optimizerD'])
         self.history = checkpoint['history']
+        self.params = checkpoint['params']

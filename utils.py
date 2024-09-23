@@ -4,10 +4,11 @@ import matplotlib.pyplot as plt
 from scipy import linalg
 import numpy as np
 from torchvision.models import inception_v3
+from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
 
 def weights_init(m, init_type='normal', init_gain=0.02):
     '''Initialize network weights using either normal or xavier distribution'''
-    init = {'normal': nn.init.normal, 'xavier' : nn.init.xavier}[init_type]
+    init = {'normal': nn.init.normal_, 'xavier' : nn.init.xavier_uniform_}[init_type]
 
     if hasattr(m, 'weight') and m.weight is not None:
         init(m.weight.data, 0.0, init_gain)
@@ -83,14 +84,14 @@ def check_dataloader(dataloader):
     print("Finished checking dataloader")
     return need_reload
 
-def preview_training_batch(dataloader, path='training_sample.png'):
+def preview_training_batch(dataloader, nc, path='training_sample.png'):
     '''Save a batch of training images in path'''
-        images = next(iter(dataloader))
-        if nc == 4:
-            plot = visualize_tif_4_channel(images, int(np.floor(np.sqrt(len(images)))))
-        elif nc == 7:
-            plot = visualize_tif_7_channel(images, int(np.floor(np.sqrt(len(images)))))
-        plot.savefig(path)
+    images = next(iter(dataloader))
+    if nc == 4:
+        plot = visualize_tif_4_channel(images, int(np.floor(np.sqrt(len(images)))))
+    elif nc == 7:
+        plot = visualize_tif_7_channel(images, int(np.floor(np.sqrt(len(images)))))
+    plot.savefig(path)
 
 
 def fid_score(real_images, generated_images, device, batch_size=50):

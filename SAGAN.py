@@ -26,17 +26,7 @@ class SAGAN(nn.Module):
 
         loss_functions = {'BCE': nn.BCELoss, 'MSE': nn.MSELoss, 'BCEWithLogits': nn.BCEWithLogitsLoss}
 
-        self.params = {
-            'image_size': image_size,
-            'nz': nz,
-            'ngf': ngf,
-            'ndf': ndf,
-            'nc': nc,
-            'lr': lr,
-            'beta1': beta1,
-            'beta2': beta2,
-            'loss_function': loss_function
-        }
+        self.params = { 'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, lr_G: lr_G, 'lr_D': lr_D, 'beta1': beta1, 'beta2': beta2, 'loss_function': loss_function}
 
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
         self.generator = Generator(image_size, nz, ngf, nc).to(self.device)
@@ -72,21 +62,17 @@ class SAGAN(nn.Module):
                 for _ in range(disc_iters):
                     self.discriminator.zero_grad()
 
-                    # Real images
                     output_real = self.discriminator(real_images).view(-1)
                     errD_real = self.criterion(output_real, real_label)
                     D_x = output_real.mean().item()
 
-                    # Generate fake images
                     noise = torch.randn(b_size, self.params['nz'], 1, 1, device=self.device)
                     fake_images = self.generator(noise)
 
-                    # Fake images
                     output_fake = self.discriminator(fake_images.detach()).view(-1)
                     errD_fake = self.criterion(output_fake, fake_label)
                     D_G_z1 = output_fake.mean().item()
 
-                    # Backprop and optimize
                     errD = errD_real + errD_fake
                     errD.backward()
                     self.optimizerD.step()
@@ -115,8 +101,8 @@ class SAGAN(nn.Module):
             'discriminator_state_dict': self.discriminator.state_dict(),
             'optimizerG_state_dict': self.optimizerG.state_dict(),
             'optimizerD_state_dict': self.optimizerD.state_dict(),
-            'params': self.params,
-            'history': self.history
+            'history': self.history,
+            'params': self.params
         }, path)
         print(f"Model saved to {path}")
 
@@ -126,8 +112,8 @@ class SAGAN(nn.Module):
         self.discriminator.load_state_dict(checkpoint['discriminator_state_dict'])
         self.optimizerG.load_state_dict(checkpoint['optimizerG_state_dict'])
         self.optimizerD.load_state_dict(checkpoint['optimizerD_state_dict'])
-        self.params = checkpoint['params']
         self.history = checkpoint['history']
+        self.params = checkpoint['params']
         print(f"Model loaded from {path}")
 
     def generate(self, num_images):

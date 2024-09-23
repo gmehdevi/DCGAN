@@ -12,10 +12,9 @@ import numpy as np
 from configparser import ConfigParser
 from tkinter.filedialog import askdirectory
 from Dataset import TiffDataset, save_img, visualize_tif_4_channel, visualize_tif_7_channel
-from DCGAN import DCGAN
+from MultiGAN import MultiGAN
 from SAGAN import SAGAN
 from WSAGANGP import WSAGANGP
-from miniBIGGAN import miniBIGGAN
 from LossFunctions import LossWrapper, WassersteinDisc, WassersteinGen, GradientPenalty
 from LossFunctions import RelLSDisc, RelLSGen, RelDisc, RelGen
 from LossFunctions import DiscriminatorLoss, GeneratorLoss
@@ -91,7 +90,7 @@ if __name__ == '__main__':
     torch.cuda.init()
     
     parser = argparse.ArgumentParser("DCGAN")
-    parser.add_argument("mode", choises=['train', 'generate'] type=str, help="train or generate")
+    parser.add_argument("mode", choices=['train', 'generate'], type=str, help="train or generate")
     parser.add_argument("-p","--plot_history", action="store_true", help="plot training history")
     parser.add_argument("-m","--model_path", type=str, help="path to save or load model")
     parser.add_argument("-o","--image_path", type=str, help="path to save generated images")
@@ -145,7 +144,7 @@ if __name__ == '__main__':
         D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
         G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
         
-        model = DCGAN(dataset, dataloader,
+        model = MultiGAN(dataset, dataloader,
                     image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                     G_loss_fn, D_loss_fn,
                     0.9, 0.99)
@@ -157,7 +156,7 @@ if __name__ == '__main__':
                          image_size, nz, ngf, ndf, nc, lr_G, lr_D)
 
     if args.mode == "train":
-        preview_training_batch(dataloader)
+        preview_training_batch(dataloader, nc)
         if args.load_checkpoint:
             model.load(args.load_checkpoint)
         try:

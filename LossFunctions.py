@@ -43,18 +43,19 @@ class OutputBasedLoss(nn.Module):
     def forward(self, disc_output_real, disc_output_fake):
         return self.loss_fn(disc_output_real, disc_output_fake)
 
-# Computes the gradient penalty for WGANGP
 def GradientPenalty(discriminator, real_samples, fake_samples, device='cuda', lambda_gp=10):
-
+    '''
+        Gradient penalty loss function.
+    '''
     batch_size = real_samples.size(0)
     epsilon = torch.rand(batch_size, 1, 1, 1, device=device, requires_grad=True)
 
     interpolated = epsilon * real_samples + (1 - epsilon) * fake_samples
     interpolated.requires_grad_(True)
-    
+
     interpolated_validity = discriminator(interpolated)
-    
-    gradients = grad(
+
+    gradients = torch.autograd.grad(
         outputs=interpolated_validity,
         inputs=interpolated,
         grad_outputs=torch.ones_like(interpolated_validity, device=device),
@@ -62,11 +63,11 @@ def GradientPenalty(discriminator, real_samples, fake_samples, device='cuda', la
         retain_graph=True,
         only_inputs=True
     )[0]
-    
+
     gradients = gradients.view(batch_size, -1)
     gradient_norm = gradients.norm(2, dim=1)
     gradient_penalty = lambda_gp * ((gradient_norm - 1) ** 2).mean()
-    
+
     return gradient_penalty
 
 
@@ -85,13 +86,14 @@ class LossWrapper(nn.Module):
         for loss_fn, weight in zip(self.loss_functions, self.weights):
             if isinstance(loss_fn, LabelBasedLoss):
                 total_loss += weight * loss_fn(inputs_dict['disc_out_real'], inputs_dict['disc_out_fake'],
-                                                  inputs_dict['real_label'], inputs_dict['fake_label'])
+                                               inputs_dict['real_label'], inputs_dict['fake_label'])
             elif isinstance(loss_fn, ImageBasedLoss):
                 total_loss += weight * loss_fn(inputs_dict['fake_images'], inputs_dict['real_images'])
             elif isinstance(loss_fn, OutputBasedLoss):
                 total_loss += weight * loss_fn(inputs_dict['disc_out_real'], inputs_dict['disc_out_fake'])
             elif isinstance(loss_fn, GradientPenalty):
-                total_loss += weight * loss_fn(inputs_dict['real_images'], inputs_dict['fake_images'], inputs_dict['discriminator'])
+                total_loss += weight * loss_fn(inputs_dict['real_images'], inputs_dict['fake_images'],
+                                               inputs_dict['discriminator'])
             elif isinstance(loss_fn, WassersteinGen):
                 total_loss += weight * loss_fn(inputs_dict['disc_out_fake'])
             elif isinstance(loss_fn, GeneratorLoss):
@@ -138,7 +140,7 @@ class WassersteinDisc(OutputBasedLoss):
     def forward(self, disc_output_real, disc_output_fake):
         return disc_output_fake.mean() - disc_output_real.mean()
 
-        
+
 class WassersteinGen(nn.Module):
     def forward(self, disc_output_fake):
         return -disc_output_fake.mean()
@@ -155,17 +157,15 @@ class RelLSGen(OutputBasedLoss):
         return (torch.mean((disc_output_fake - torch.mean(disc_output_real) - 1)**2) +
                 torch.mean((disc_output_real - torch.mean(disc_output_fake) + 1)**2)) / 2
 
+# RAGAN
 class RelDisc(LabelBasedLoss):
     def forward(self, disc_output_real, disc_output_fake, real_label, fake_label):
         return (torch.mean((disc_output_real - torch.mean(disc_output_fake) - real_label)**2) +
                 torch.mean((disc_output_fake - torch.mean(disc_output_real) + fake_label)**2)) / 2
-    
-# RAGAN    
+
 class RelGen(LabelBasedLoss):
-    '''
-        Loss function for the generator. Computes the loss for real and fake images (R)
-    '''
+
     def forward(self, disc_output_real, disc_output_fake, real_label, fake_label):
         return (torch.mean((disc_output_fake - torch.mean(disc_output_real) - fake_label)**2) +
                 torch.mean((disc_output_real - torch.mean(disc_output_fake) + real_label)**2)) / 2
-    
+
