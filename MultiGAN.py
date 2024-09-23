@@ -33,10 +33,9 @@ from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
 import numpy as np
 import matplotlib.pyplot as plt
 from torch.optim.lr_scheduler import ReduceLROnPlateau
-from Generators import UpsampleGenerator as Generator
+from Generators import AttnResGenerator as Generator
 from Discriminators import Discriminator as Discriminator
 from utils import weights_init
-
 
 class MultiGAN(nn.Module):
     def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D,
@@ -55,8 +54,8 @@ class MultiGAN(nn.Module):
         self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr_G, betas=(beta1, beta2))
         self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr_D, betas=(beta1, beta2))
 
-        self.schedulerD = ReduceLROnPlateau(self.optimizerD, mode='min', factor=0.5, patience=10)
-        self.schedulerG = ReduceLROnPlateau(self.optimizerG, mode='min', factor=0.5, patience=10)
+        # self.schedulerD = ReduceLROnPlateau(self.optimizerD, mode='min', factor=0.5, patience=10)
+        # self.schedulerG = ReduceLROnPlateau(self.optimizerG, mode='min', factor=0.5, patience=10)
 
         self.G_loss_fn = G_loss_fn
         self.D_loss_fn = D_loss_fn
@@ -84,7 +83,7 @@ class MultiGAN(nn.Module):
 
     # Could be optimized if labels aren't noisy or flipped ...
     # Pytorch objects are mainly passed by reference but i'm too lazy to check if it's the case for all tensors
-    def train(self, num_epochs, flip_labels=False, label_noise=0, disc_iters=1, checkpoint=None):
+    def train(self, num_epochs, disc_iters=1, label_noise=0, flip_labels=False, checkpoint=None):
         for epoch in range(num_epochs):
             for i, data in enumerate(self.dataloader):
                 real_images = data.to(self.device)
@@ -136,8 +135,8 @@ class MultiGAN(nn.Module):
                 self.history['D_losses'].append(D_loss.item())
                 self.history['G_losses'].append(G_loss.item())
 
-            self.schedulerD.step(D_loss.item())
-            self.schedulerG.step(G_loss.item())
+            # self.schedulerD.step(D_loss.item())
+            # self.schedulerG.step(G_loss.item())
 
             self.save_epochs(epoch)
 

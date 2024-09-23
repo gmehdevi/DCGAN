@@ -15,7 +15,7 @@ from Dataset import TiffDataset, save_img, visualize_tif_4_channel, visualize_ti
 from MultiGAN import MultiGAN
 from SAGAN import SAGAN
 from WSAGANGP import WSAGANGP
-from LossFunctions import LossWrapper, WassersteinDisc, WassersteinGen, GradientPenalty
+from LossFunctions import LossWrapper, WassersteinDisc, WassersteinGen, GradientPenalty, MaskLoss
 from LossFunctions import RelLSDisc, RelLSGen, RelDisc, RelGen
 from LossFunctions import DiscriminatorLoss, GeneratorLoss
 import datetime
@@ -25,9 +25,9 @@ from utils import plot_history, plot_disc_probs, preview_training_batch, check_d
 
 ######################################################################
 # Inputs
-# 
+#
 # Let’s define some inputs for the run:
-# 
+#
 # -  ``dataroot`` - the path to the root of the dataset folder. We will
 #    talk more about the dataset in the next section.
 # -  ``workers`` - the number of worker threads for loading the data with
@@ -98,7 +98,7 @@ if __name__ == '__main__':
 
     torch.cuda.empty_cache()
     torch.cuda.init()
-    
+
     parser = argparse.ArgumentParser("DCGAN")
     parser.add_argument("mode", choices=['train', 'generate'], type=str, help="train or generate")
     parser.add_argument("-p","--plot_history", action="store_true", help="plot training history")
@@ -130,7 +130,7 @@ if __name__ == '__main__':
         disc_iters = config.getint('params', 'disc_iters', fallback=disc_iters)
         label_noise = config.getfloat('params', 'label_noise', fallback=label_noise)
     else:
-        print("Config file not provided, using default values at top of the file") 
+        print("Config file not provided, using default values at top of the file")
 
     print(dataroot)
     dataset =   TiffDataset(root=dataroot,
@@ -144,27 +144,39 @@ if __name__ == '__main__':
                                             shuffle=True, num_workers=workers, pin_memory=True)
 
     if args.model_type == "MultiGAN":
-        # Current configuration for WGAN-GP
-        # In DCGAN class set Disc constructor use_sigmoid=False     
+        # In DCGAN class set Disc constructor use_sigmoid=False
         # D_loss_fn = LossWrapper([WassersteinDisc(), GradientPenalty(lambda_gp=10)], [1.0, 1.0])
         # G_loss_fn = LossWrapper([WassersteinGen()], [1.0])
-        
+
         #RALSGAN-GP
         # D_loss_fn = LossWrapper([RelDisc(), GradientPenalty()], [1.0, 1.0])
         # G_loss_fn = LossWrapper([RelGen()], [1.0])
-        
+
         # BCE
-        D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
-        G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
-        
+        # D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
+        # G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
+
+        #WGAN-GP + mask loss
+        D_loss_fn = LossWrapper(
+            [WassersteinDisc(), GradientPenalty()],
+            [1.0, 1.0]
+        )
+
+        G_loss_fn = LossWrapper(
+            [WassersteinGen(), MaskLoss(loss_fn=nn.L1Loss(), mask_index=3)],
+            [1.0, 0.5]
+        )
+
         model = MultiGAN(dataset, dataloader,
                     image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                     G_loss_fn, D_loss_fn,
                     beta1, beta2)
+
     elif args.model_type == "SAGAN":
         model = SAGAN(dataset, dataloader,
                       image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                       beta1, beta2)
+
     elif args.model_type == "WSAGANGP":
         model = WSAGANGP(dataset, dataloader,
                          image_size, nz, ngf, ndf, nc, lr_G, lr_D,
@@ -180,14 +192,14 @@ if __name__ == '__main__':
             print("Training interrupted")
             print("Saving model")
             model.save("interrupted_model.pth")
-        
+
         if args.model_path:
             model.save(args.model_path)
 
         if args.plot_history:
             plot_history(model.history)
             plot_disc_probs(model.history)
-            
+
     elif args.mode == "generate":
         if args.model_path:
             model.load(args.model_path)

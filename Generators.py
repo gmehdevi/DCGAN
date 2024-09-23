@@ -174,9 +174,10 @@ class AttnResGenerator(nn.Module):
                 nn.BatchNorm2d(current_ngf // 2),
                 nn.ReLU(True),
             ])
-            if i >= num_layers // 2:
+            if i == num_layers // 2:
                 layers.append(SelfAttn(current_ngf // 2))
-            layers.append(ResBlockG(current_ngf // 2, current_ngf // 2))
+            if i == num_layers - 1:
+                layers.append(ResBlockG(current_ngf // 2, current_ngf // 2))
             current_ngf //= 2
         layers.append(nn.Conv2d(current_ngf, nc, 3, 1, 1, bias=False))
         if use_tanh:
@@ -185,7 +186,7 @@ class AttnResGenerator(nn.Module):
 
     def forward(self, z):
         return self.model(z)
-
+    
 # Integrates Spectral Normalization, Self-Attention, and Residual Blocks (SN-BIGGAN)
 class SNAttnResGenerator(nn.Module):
     def __init__(self, image_size, nz, ngf, nc, use_tanh=True):

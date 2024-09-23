@@ -38,15 +38,14 @@ class Discriminator(nn.Module):
             ])
             current_ndf *= 2
 
-        # Use AdaptiveAvgPool2d to reduce spatial dimensions to 1x1
-        layers.append(nn.AdaptiveAvgPool2d(1))
-        layers.append(nn.Conv2d(current_ndf, 1, kernel_size=1, stride=1, padding=0, bias=False))
+        layers.append(nn.Conv2d(current_ndf, 1, kernel_size=4, stride=1, padding=0))
         if use_sigmoid:
             layers.append(nn.Sigmoid())
         self.model = nn.Sequential(*layers)
 
     def forward(self, x):
         return self.model(x).view(-1)
+
 
 
 # Incorporates Spectral Normalization for training stability (SNGAN)
