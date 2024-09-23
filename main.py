@@ -75,7 +75,17 @@ ndf = 8
 
 num_epochs = 15
 
-lr = 0.0001
+lr_G = 0.0001
+
+lr_D = 0.0001
+
+beta1 = 0.5
+
+beta2 = 0.999
+
+disc_iters = 1
+
+label_noise = 0
 
 if __name__ == '__main__':
 
@@ -84,7 +94,7 @@ if __name__ == '__main__':
     print("Random Seed: ", manualSeed)
     random.seed(manualSeed)
     torch.manual_seed(manualSeed)
-    torch.use_deterministic_algorithms(False)
+    # torch.use_deterministic_algorithms(False)
 
     torch.cuda.empty_cache()
     torch.cuda.init()
@@ -104,17 +114,21 @@ if __name__ == '__main__':
     if args.config:
         config = ConfigParser()
         config.read(args.config)
-        dataroot = config.get('params', 'dataroot')
-        workers = config.getint('params', 'workers')
-        batch_size = config.getint('params', 'batch_size')
-        image_size = config.getint('params', 'image_size')
-        nc = config.getint('params', 'nc')
-        nz = config.getint('params', 'nz')
-        ngf = config.getint('params', 'ngf')
-        ndf = config.getint('params', 'ndf')
-        num_epochs = config.getint('params', 'num_epochs')
-        lr_G = config.getfloat('params', 'lr_G')
-        lr_D = config.getfloat('params', 'lr_D')
+        dataroot = config.get('params', 'dataroot', fallback=dataroot)
+        workers = config.getint('params', 'workers', fallback=workers)
+        batch_size = config.getint('params', 'batch_size', fallback=batch_size)
+        image_size = config.getint('params', 'image_size', fallback=image_size)
+        nc = config.getint('params', 'nc', fallback=nc)
+        nz = config.getint('params', 'nz', fallback=nz)
+        ngf = config.getint('params', 'ngf', fallback=ngf)
+        ndf = config.getint('params', 'ndf', fallback=ndf)
+        num_epochs = config.getint('params', 'num_epochs', fallback=num_epochs)
+        lr_G = config.getfloat('params', 'lr_G', fallback=lr_G)
+        lr_D = config.getfloat('params', 'lr_D', fallback=lr_D)
+        beta1 = config.getfloat('params', 'beta1', fallback=beta1)
+        beta2 = config.getfloat('params', 'beta2', fallback=beta2)
+        disc_iters = config.getint('params', 'disc_iters', fallback=disc_iters)
+        label_noise = config.getfloat('params', 'label_noise', fallback=label_noise)
     else:
         print("Config file not provided, using default values at top of the file") 
 
@@ -139,7 +153,6 @@ if __name__ == '__main__':
         # D_loss_fn = LossWrapper([RelDisc(), GradientPenalty()], [1.0, 1.0])
         # G_loss_fn = LossWrapper([RelGen()], [1.0])
         
-        
         # BCE
         D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
         G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
@@ -147,20 +160,22 @@ if __name__ == '__main__':
         model = MultiGAN(dataset, dataloader,
                     image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                     G_loss_fn, D_loss_fn,
-                    0.9, 0.99)
+                    beta1, beta2)
     elif args.model_type == "SAGAN":
         model = SAGAN(dataset, dataloader,
-                      image_size, nz, ngf, ndf, nc, lr_G, lr_D)
+                      image_size, nz, ngf, ndf, nc, lr_G, lr_D,
+                      beta1, beta2)
     elif args.model_type == "WSAGANGP":
         model = WSAGANGP(dataset, dataloader,
-                         image_size, nz, ngf, ndf, nc, lr_G, lr_D)
+                         image_size, nz, ngf, ndf, nc, lr_G, lr_D,
+                         beta1, beta2)
 
     if args.mode == "train":
         preview_training_batch(dataloader, nc)
         if args.load_checkpoint:
             model.load(args.load_checkpoint)
         try:
-            model.train(num_epochs, disc_iters=1)
+            model.train(num_epochs, disc_iters, label_noise, False, 0)
         except KeyboardInterrupt:
             print("Training interrupted")
             print("Saving model")
