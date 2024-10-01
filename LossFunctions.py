@@ -56,6 +56,7 @@ class GradientPenalty(nn.Module):
         self.device = device
         
     def forward(self, discriminator, real_samples, fake_samples):
+        # After loading real images and generating fake images
         batch_size = real_samples.size(0)
         epsilon = torch.rand(batch_size, 1, 1, 1, device=self.device, requires_grad=True)
 
@@ -95,7 +96,7 @@ class LossWrapper(nn.Module):
         for loss_fn, weight in zip(self.loss_functions, self.weights):
             if isinstance(loss_fn, LabelBasedLoss):
                 total_loss += weight * loss_fn(inputs_dict['disc_out_real'], inputs_dict['disc_out_fake'],
-                                               inputs_dict['real_label'], inputs(_dict['fake_label']))
+                                               inputs_dict['real_label'], inputs_dict['fake_label'])
             elif isinstance(loss_fn, ImageBasedLoss):
                 total_loss += weight * loss_fn(inputs_dict['fake_images'], inputs_dict['real_images'])
             elif isinstance(loss_fn, OutputBasedLoss):

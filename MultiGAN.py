@@ -32,7 +32,7 @@ import torchvision.utils as vutils
 from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
 import numpy as np
 import matplotlib.pyplot as plt
-from torch.optim.lr_scheduler import ReduceLROnPlateau
+from torch.optim.lr_scheduler import ReduceLROnPlateau, CyclicLR
 from Generators import AttnResGenerator as Generator
 from Discriminators import Discriminator as Discriminator
 from utils import weights_init
@@ -43,8 +43,8 @@ class MultiGAN(nn.Module):
         super().__init__()
         self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, 'lr_G': lr_G, 'lr_D': lr_D}
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-        self.generator = Generator(image_size, nz, ngf, nc).to(self.device)
-        self.discriminator = Discriminator(image_size, ndf, nc).to(self.device)
+        self.generator = Generator(image_size, nz, ngf, nc, use_tanh=False).to(self.device)
+        self.discriminator = Discriminator(image_size, ndf, nc, use_sigmoid=False).to(self.device)
 
         self.dataset = dataset
         self.dataloader = dataloader
@@ -56,6 +56,9 @@ class MultiGAN(nn.Module):
 
         # self.schedulerD = ReduceLROnPlateau(self.optimizerD, mode='min', factor=0.5, patience=10)
         # self.schedulerG = ReduceLROnPlateau(self.optimizerG, mode='min', factor=0.5, patience=10)
+    
+        self.schedulerD = CyclicLR(self.optimizerD, base_lr=lr_G, max_lr=lr_G * 10, step_size_up=1000)
+        self.schedulerG = CyclicLR(self.optimizerG, base_lr=lr_D, max_lr=lr_D * 10, step_size_up=1000)
 
         self.G_loss_fn = G_loss_fn
         self.D_loss_fn = D_loss_fn
@@ -144,8 +147,6 @@ class MultiGAN(nn.Module):
                 self.save(f'checkpoint_{epoch}')
 
     def save(self, path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        print(f'Saving model to {path}')
         torch.save({
             'generator': self.generator.state_dict(),
             'discriminator': self.discriminator.state_dict(),
@@ -211,4 +212,3 @@ class MultiGAN(nn.Module):
                 plot.savefig(f'{path}/samples_epoch_{epoch:03}.png')
             else:
                 vutils.save_image(gen, f'{path}/samples_epoch_{epoch:03}.png', nrow=size, normalize=True)
-

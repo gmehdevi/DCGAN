@@ -29,6 +29,9 @@ class WSAGANGP(nn.Module):
         self.generator.apply(weights_init)
         self.discriminator.apply(weights_init)
 
+
+
+
     def train(self, num_epochs, disc_iters=1, label_noise=0, flip_labels=False, checkpoint=None):
         for epoch in range(num_epochs):
             for i, data in enumerate(self.dataloader):
@@ -42,7 +45,7 @@ class WSAGANGP(nn.Module):
                     fake_images = self.generator(noise).detach()
                     output_real = self.discriminator(real_images)
                     output_fake = self.discriminator(fake_images)
-                    gp = GradientPenalty(self.discriminator, real_images, fake_images, self.device)
+                    gp = GradientPenalty().forward(self.discriminator, real_images, fake_images)
                     errD = -torch.mean(output_real) + torch.mean(output_fake) + gp
                     errD.backward()
                     self.optimizerD.step()
