@@ -13,11 +13,10 @@ from configparser import ConfigParser
 from tkinter.filedialog import askdirectory
 from Dataset import TiffDataset, save_img, visualize_tif_4_channel, visualize_tif_7_channel
 from MultiGAN import MultiGAN
-from SAGAN import SAGAN
-from WSAGANGP import WSAGANGP
 from LossFunctions import LossWrapper, WassersteinDisc, WassersteinGen, GradientPenalty, MaskLoss
 from LossFunctions import RelLSDisc, RelLSGen, RelDisc, RelGen
 from LossFunctions import DiscriminatorLoss, GeneratorLoss
+from LossFunctions import NonSaturatingDiscriminatorLoss, NonSaturatingGeneratorLoss, R1Regularization
 import datetime
 import signal
 import sys
@@ -61,7 +60,7 @@ dataroot = "/home/pheuw/SpaceTrees/snimky_patch_256_v8_hm_prekryv_05_png"
 
 workers = 6
 
-batch_size = 16
+batch_size = 64
 
 image_size = 256
 
@@ -88,16 +87,15 @@ disc_iters = 1
 label_noise = 0
 
 if __name__ == '__main__':
+    manualSeed = random.randint(1, 10000)
 
-    manualSeed = 999
-    #manualSeed = random.randint(1, 10000) # use if you want new results
-    print("Random Seed: ", manualSeed)
     random.seed(manualSeed)
     torch.manual_seed(manualSeed)
     # torch.use_deterministic_algorithms(False)
 
     torch.cuda.empty_cache()
     torch.cuda.init()
+    os.environ['PYTORCH_CUDA_ALLOC_CONF'] = 'expandable_segments:True'
 
     parser = argparse.ArgumentParser("DCGAN")
     parser.add_argument("mode", choices=['train', 'generate'], type=str, help="train or generate")
@@ -107,7 +105,6 @@ if __name__ == '__main__':
     parser.add_argument("-n","--num_images", type=int, default=64, help="number of images to generate")
     parser.add_argument("-c","--config", type=str, help="load config parametres")
     parser.add_argument("-l","--load_checkpoint", type=str, help="load checkpoint from path to resume training")
-    parser.add_argument("-t", "--model_type", choices=['MultiGAN', 'SAGAN', 'WSAGANGP'], type=str, default="MultiGAN", help="Model type to use")
 
     args = parser.parse_args()
 
@@ -132,7 +129,12 @@ if __name__ == '__main__':
     else:
         print("Config file not provided, using default values at top of the file")
 
-    print(dataroot)
+    if (torch.cuda.is_available()): print("CUDA is available")
+
+    print(f"Data root: {dataroot}")
+
+
+    print(f'Looking for dataset in {dataroot}.')
     dataset =   TiffDataset(root=dataroot,
                                 transform=transforms.Compose([
                                 transforms.Resize(image_size),
@@ -143,58 +145,79 @@ if __name__ == '__main__':
     dataloader = torch.utils.data.DataLoader(dataset, batch_size=batch_size,
                                             shuffle=True, num_workers=workers, pin_memory=True)
 
-    if args.model_type == "MultiGAN":
-        # In DCGAN class set Disc constructor use_sigmoid=False
-        # D_loss_fn = LossWrapper([WassersteinDisc(), GradientPenalty(lambda_gp=10)], [1.0, 1.0])
-        # G_loss_fn = LossWrapper([WassersteinGen()], [1.0])
+    # In DCGAN class set Disc constructor use_sigmoid=False
+    D_loss_fn = LossWrapper([WassersteinDisc(), GradientPenalty(lambda_gp=10)], [1.0, 1.0])
+    G_loss_fn = LossWrapper([WassersteinGen()], [1.0])
 
-        #RALSGAN-GP
-        # D_loss_fn = LossWrapper([RelDisc(), GradientPenalty()], [1.0, 1.0])
-        # G_loss_fn = LossWrapper([RelGen()], [1.0])
+    # RALSGAN-GP
+    # D_loss_fn = LossWrapper([RelDisc(), GradientPenalty()], [1.0, 1.0])
+    # G_loss_fn = LossWrapper([RelGen()], [1.0])
 
-        # BCE
-        # D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
-        # G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
+    # # BCE
+    D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
+    G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
 
-        #WGAN-GP + mask loss
-        D_loss_fn = LossWrapper(
-            [WassersteinDisc(), GradientPenalty()],
-            [1.0, 1.0]
-        )
+    # D_loss_fn = LossWrapper(loss_functions=[NonSaturatingDiscriminatorLoss(),
+    #                                         R1Regularization(lambda_r1=10.0)], weights=[1.0, 1.0])
 
-        G_loss_fn = LossWrapper(
-            [WassersteinGen(), MaskLoss(loss_fn=nn.L1Loss(), mask_index=3)],
-            [1.0, 0.5]
-        )
+    # G_loss_fn = LossWrapper(loss_functions=[NonSaturatingGeneratorLoss()], weights=[1.0])
 
-        model = MultiGAN(dataset, dataloader,
-                    image_size, nz, ngf, ndf, nc, lr_G, lr_D,
-                    G_loss_fn, D_loss_fn,
-                    beta1, beta2)
+    from Generators import Generator as Generator
+    from Discriminators import Discriminator as Discriminator
 
-    elif args.model_type == "SAGAN":
-        model = SAGAN(dataset, dataloader,
-                      image_size, nz, ngf, ndf, nc, lr_G, lr_D,
-                      beta1, beta2)
+    from Generators import UpsampleGenerator as Generator
+    from Discriminators import SNDiscriminator as Discriminator
 
-    elif args.model_type == "WSAGANGP":
-        model = WSAGANGP(dataset, dataloader,
-                         image_size, nz, ngf, ndf, nc, lr_G, lr_D,
-                         beta1, beta2)
+    from Generators import SNGenerator as Generator
+    from Discriminators import AttnDiscriminator as Discriminator
+
+    from Generators import ResGenerator as Generator
+    from Discriminators import ResDiscriminator as Discriminator
+
+    from Generators import AttnResGenerator as Generator
+    from Discriminators import AttnResDiscriminator as Discriminator
+
+    from Generators import AttnResGeneratorV2 as Generator
+    from Discriminators import AttnResDiscriminatorV2 as Discriminator
+
+    from Generators import UpsampleResGenerator as Generator
+    from Discriminators import SNAttnDiscriminator as Discriminator
+
+    from Generators import StyleGAN2Generator as Generator
+    from Discriminators import StyleGAN2Discriminator as Discriminator
+
+    from Generators import EBigGANGenerator as Generator
+    from Discriminators import EBigGANDiscriminator as Discriminator
+
+    from Generators import ResUpAttnGenerator as Generator
+    from Discriminators import EBigGANDiscriminator as Discriminator
+
+    from Generators import StyleGAN2Generator as Generator
+    from Discriminators import StableDiscriminator as Discriminator
+
+
+    model = MultiGAN(Generator, Discriminator, dataset, dataloader,
+                image_size, nz, ngf, ndf, nc, lr_G, lr_D,
+                G_loss_fn, D_loss_fn,
+                beta1, beta2)
 
     if args.mode == "train":
         preview_training_batch(dataloader, nc)
+        print("Saved preview images")
         if args.load_checkpoint:
             model.load(args.load_checkpoint)
         try:
-            model.train(num_epochs, disc_iters, label_noise, False, 0)
+            model.train(num_epochs, disc_iters, label_noise, False, 0, True, 'plateau')
         except KeyboardInterrupt:
             print("Training interrupted")
             print("Saving model")
             model.save("interrupted_model.pth")
+            sys.exit(0)
 
         if args.model_path:
             model.save(args.model_path)
+        else:
+            model.save(f"{datetime.datetime.now().strftime('%m-%d_%H-%M-%S')}.pth")
 
         if args.plot_history:
             plot_history(model.history)

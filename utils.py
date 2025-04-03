@@ -5,15 +5,20 @@ from scipy import linalg
 import numpy as np
 from torchvision.models import inception_v3
 from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
+from LossFunctions import GradientPenalty
+import os
 
-def weights_init(m, init_type='normal', init_gain=0.02):
-    '''Initialize network weights using either normal or xavier distribution'''
-    init = {'normal': nn.init.normal_, 'xavier' : nn.init.xavier_uniform_}[init_type]
 
-    if hasattr(m, 'weight') and m.weight is not None:
-        init(m.weight.data, 0.0, init_gain)
-    if hasattr(m, 'bias') and m.bias is not None:
-        nn.init.constant_(m.bias.data, 0.0)
+def weights_init(m):
+    classname = m.__class__.__name__
+    if classname.find('Conv') != -1:
+        nn.init.kaiming_normal_(m.weight, a=0, mode='fan_in', nonlinearity='leaky_relu')
+        if m.bias is not None:
+            nn.init.constant_(m.bias, 0)
+    elif classname.find('BatchNorm') != -1:
+        nn.init.normal_(m.weight, 1.0, 0.02)
+        nn.init.constant_(m.bias, 0)
+
 
 def plot_disc_probs(dataloader, history, discriminator, generator, device, params, num_batches=10, save_path=None):
     """Plot discriminator probabilities for real and generated images"""
@@ -84,9 +89,15 @@ def check_dataloader(dataloader):
     print("Finished checking dataloader")
     return need_reload
 
+
 def preview_training_batch(dataloader, nc, path='training_sample.png'):
-    '''Save a batch of training images in path'''
-    images = next(iter(dataloader))
+    '''Save a batch of training images to the specified path.'''
+    batch = next(iter(dataloader))
+    # If the batch is a tuple (base, augmented), take the base images.
+    if isinstance(batch, (list, tuple)):
+        images = batch[0]
+    else:
+        images = batch
     if nc == 4:
         plot = visualize_tif_4_channel(images, int(np.floor(np.sqrt(len(images)))))
     elif nc == 7:
@@ -148,3 +159,55 @@ def inception_score(images, device, batch_size=50, splits=10):
             scores.append(linalg.entropy(pyx, py))
         split_scores.append(np.exp(np.mean(scores)))
     return np.mean(split_scores)
+
+
+def wasserstein_distance_metric(inputs_dict):
+    """
+    Compute a Wasserstein distance–like metric.
+    """
+    return inputs_dict['disc_out_real'].mean().item() - inputs_dict['disc_out_fake'].mean().item()
+
+def gradient_penalty_metric(inputs_dict):
+    """
+    Return the gradient penalty value if it has been computed and cached;
+    otherwise return 0 (since the loss function is already responsible for computing GP).
+    """
+    return inputs_dict.get('cached_metrics', {}).get('gradient_penalty', 0.0)
+
+def grad_norm_metric(inputs_dict):
+    """
+    Compute the average L2 norm of the discriminator's gradients.
+    """
+    total_norm = 0.0
+    count = 0
+    for p in inputs_dict['discriminator'].parameters():
+        if p.grad is not None:
+            total_norm += p.grad.data.norm(2).item() ** 2
+            count += 1
+    return (total_norm ** 0.5) / count if count > 0 else 0.0
+
+metrics_dict = {
+    'Wd': wasserstein_distance_metric,
+    'gp': gradient_penalty_metric,
+    'grad_norm': grad_norm_metric,
+}
+
+def auto_detect_metric_key(D_loss_fn):
+    """
+    Auto-detect a metric key based on the D_loss_fn.
+    If the loss functions include a Wasserstein loss, return 'Wd';
+    if they include a gradient penalty, return 'gradient_penalty';
+    else return None.
+    """
+    if hasattr(D_loss_fn, "loss_functions"):
+        for lf in D_loss_fn.loss_functions:
+            if lf.__class__.__name__.startswith("Wasserstein"):
+                return "Wd"
+            elif isinstance(lf, GradientPenalty):
+                return "gradient_penalty"
+    else:
+        if D_loss_fn.__class__.__name__.startswith("Wasserstein"):
+            return "Wd"
+        elif isinstance(D_loss_fn, GradientPenalty):
+            return "gradient_penalty"
+    return None

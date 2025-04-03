@@ -1,9 +1,10 @@
+#!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
 Based on DCGAN Tutorial by `Nathan Inkawhich <https://github.com/inkawhich>`
 ==============
 
-Usefull Resources:
+Useful Resources:
 ==================
 https://pytorch.org/tutorials/beginner/dcgan_faces_tutorial.html
 https://github.com/soumith/ganhacks/tree/master
@@ -16,11 +17,8 @@ https://github.com/EmilienDupont/wgan-gp/blob/master/training.py
 https://github.com/kobeshegu/awesome-few-shot-generation
 ...
 
-Concerning spectral normalization, it is notable that for the prupose of constraining the
-lipschitz constant of the models nn.utils.spectral_norm can be used on the entire model.
-While that is convenient, it is also possible to apply spectral normalization to individual layers
-which is what is usually done.
-
+Concerning spectral normalization, note that for constraining the Lipschitz constant of the models,
+nn.utils.spectral_norm can be applied on the entire model, although it is more common to apply it layer-wise.
 """
 
 import os
@@ -33,32 +31,30 @@ from Dataset import visualize_tif_4_channel, visualize_tif_7_channel
 import numpy as np
 import matplotlib.pyplot as plt
 from torch.optim.lr_scheduler import ReduceLROnPlateau, CyclicLR
-from Generators import AttnResGenerator as Generator
-from Discriminators import Discriminator as Discriminator
 from utils import weights_init
 
+# Import metrics and auto-detection functions from utils (or Metrics.py)
+from utils import metrics_dict, auto_detect_metric_key, wasserstein_distance_metric
+
 class MultiGAN(nn.Module):
-    def __init__(self, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D,
+    def __init__(self, Generator, Discriminator, dataset, dataloader, image_size, nz, ngf, ndf, nc, lr_G, lr_D,
                  G_loss_fn, D_loss_fn, beta1=0.5, beta2=0.999):
         super().__init__()
-        self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc, 'lr_G': lr_G, 'lr_D': lr_D}
+        self.params = {'image_size': image_size, 'nz': nz, 'ngf': ngf, 'ndf': ndf, 'nc': nc,
+                       'lr_G': lr_G, 'lr_D': lr_D}
         self.device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
-        self.generator = Generator(image_size, nz, ngf, nc, use_tanh=False).to(self.device)
-        self.discriminator = Discriminator(image_size, ndf, nc, use_sigmoid=False).to(self.device)
+        # For WGAN-GP, use_sigmoid should be False.
+        self.generator = Generator(image_size, nz, ngf, nc, use_tanh=True).to(self.device)
+        self.discriminator = Discriminator(image_size, ndf, nc, use_sigmoid=True).to(self.device)
 
         self.dataset = dataset
         self.dataloader = dataloader
 
         self.generator.apply(weights_init)
         self.discriminator.apply(weights_init)
-        self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr_G, betas=(beta1, beta2))
-        self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr_D, betas=(beta1, beta2))
-
-        # self.schedulerD = ReduceLROnPlateau(self.optimizerD, mode='min', factor=0.5, patience=10)
-        # self.schedulerG = ReduceLROnPlateau(self.optimizerG, mode='min', factor=0.5, patience=10)
-    
-        self.schedulerD = CyclicLR(self.optimizerD, base_lr=lr_G, max_lr=lr_G * 10, step_size_up=1000)
-        self.schedulerG = CyclicLR(self.optimizerG, base_lr=lr_D, max_lr=lr_D * 10, step_size_up=1000)
+        # Note: discriminator uses lr_D, generator uses lr_G.
+        self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr_D, betas=(beta1, beta2))
+        self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr_G, betas=(beta1, beta2))
 
         self.G_loss_fn = G_loss_fn
         self.D_loss_fn = D_loss_fn
@@ -66,83 +62,131 @@ class MultiGAN(nn.Module):
         self.history = {'G_losses': [], 'D_losses': []}
 
     def update_inputs(self, real_images, fake_images, real_label, fake_label):
-        '''
-        What I came up with to generalize the types of losses that can be used.
-        Not ideal but it works. Consumes more memory.
-        Sometime creates issues because of the need to recompute the tensors due to the dynamic graph computation.
-        '''
-        if (not hasattr(self, 'inputs_dict') or
-            self.inputs_dict['real_images'] is not real_images or
-            self.inputs_dict['fake_images'] is not fake_images):
-            self.inputs_dict = {
-                'disc_out_real': self.discriminator(real_images),
-                'disc_out_fake': self.discriminator(fake_images),
-                'real_label': real_label,
-                'fake_label': fake_label,
-                'fake_images': fake_images,
-                'real_images': real_images,
-                'discriminator': self.discriminator,
-            }
+        self.inputs_dict = {
+            'disc_real': self.discriminator(real_images),
+            'disc_fake': self.discriminator(fake_images),
+            'real_label': real_label,
+            'fake_label': fake_label,
+            'real_images': real_images,
+            'fake_images': fake_images,
+            'discriminator': self.discriminator,
+            'cached_metrics': {}
+        }
 
-    # Could be optimized if labels aren't noisy or flipped ...
-    # Pytorch objects are mainly passed by reference but i'm too lazy to check if it's the case for all tensors
-    def train(self, num_epochs, disc_iters=1, label_noise=0, flip_labels=False, checkpoint=None):
+
+    def compute_metrics_str(self):
+        """
+        Computes and returns a string representation of the metrics that are relevant
+        to the current loss functions. It always includes discriminator means. Additionally,
+        if the auto-detect function finds that the discriminator loss uses a Wasserstein loss,
+        then the Wasserstein distance ("Wd") is included. If it uses a GradientPenalty, then
+        the gradient penalty ("gp") is included. In either case, the average gradient norm ("grad_norm")
+        is also printed.
+        """
+        relevant = ['disc_means']  # always show basic discriminator means
+        detected = auto_detect_metric_key(self.D_loss_fn)
+        if detected == "Wd":
+            relevant.append("Wd")
+        elif detected == "gradient_penalty":
+            relevant.append("gp")
+        if detected is not None:
+            relevant.append("grad_norm")
+        
+        metric_strs = []
+        for k in relevant:
+            if k in metrics_dict:
+                value = metrics_dict[k](self.inputs_dict)
+                if isinstance(value, dict):
+                    for sub_key, sub_value in value.items():
+                        metric_strs.append(f"{sub_key}: {sub_value:.4f}")
+                else:
+                    metric_strs.append(f"{k}: {value:.4f}")
+        return " | ".join(metric_strs)
+
+    def detect_metric_key(self):
+        """
+        Auto-detect a relevant metric key based on the discriminator loss functions.
+        """
+        if hasattr(self.D_loss_fn, "loss_functions"):
+            for lf in self.D_loss_fn.loss_functions:
+                if lf.__class__.__name__.startswith("Wasserstein"):
+                    return "Wd"
+                elif isinstance(lf, torch.nn.Module) and lf.__class__.__name__.startswith("GradientPenalty"):
+                    return "gradient_penalty"
+        else:
+            if self.D_loss_fn.__class__.__name__.startswith("Wasserstein"):
+                return "Wd"
+            elif isinstance(self.D_loss_fn, torch.nn.Module) and self.D_loss_fn.__class__.__name__.startswith("GradientPenalty"):
+                return "gradient_penalty"
+        return None
+
+    def train(self, num_epochs, disc_iters=1, label_noise=0, flip_labels=False, checkpoint=None,
+              compute_metrics=True, scheduler_type='plateau'):
+        if scheduler_type == 'plateau':
+            self.schedulerD = ReduceLROnPlateau(self.optimizerD, mode='min', factor=0.5, patience=10)
+            self.schedulerG = ReduceLROnPlateau(self.optimizerG, mode='min', factor=0.5, patience=10)
+        elif scheduler_type == 'cyclic':
+            self.schedulerD = CyclicLR(self.optimizerD, base_lr=self.params['lr_D'],
+                                       max_lr=self.params['lr_D'] * 10, step_size_up=1000)
+            self.schedulerG = CyclicLR(self.optimizerG, base_lr=self.params['lr_G'],
+                                       max_lr=self.params['lr_G'] * 10, step_size_up=1000)
+        else:
+            self.schedulerD = None
+            self.schedulerG = None
+
         for epoch in range(num_epochs):
             for i, data in enumerate(self.dataloader):
                 real_images = data.to(self.device)
                 batch_size = real_images.size(0)
-
                 real_label = torch.full((batch_size, 1, 1, 1), 1.0, device=self.device).view(-1)
                 fake_label = torch.full((batch_size, 1, 1, 1), 0.0, device=self.device).view(-1)
-
                 if label_noise > 0:
                     real_label -= torch.rand_like(real_label) * label_noise
                     fake_label += torch.rand_like(fake_label) * label_noise
-
                 if flip_labels:
                     real_label, fake_label = fake_label, real_label
-
                 noise = torch.randn(batch_size, self.params['nz'], 1, 1, device=self.device)
 
                 # Update Discriminator
                 for _ in range(disc_iters):
                     fake_images = self.generator(noise)
                     self.discriminator.zero_grad()
-
                     self.update_inputs(real_images, fake_images, real_label, fake_label)
-
                     D_loss = self.D_loss_fn(self.inputs_dict)
                     D_loss.backward()
                     self.optimizerD.step()
-
-                D_G_z1 = self.inputs_dict['disc_out_fake'].mean().item()
+                D_G_z1 = self.inputs_dict['disc_fake'].mean().item()
 
                 # Update Generator
                 self.generator.zero_grad()
                 fake_images = self.generator(noise)
                 self.update_inputs(real_images, fake_images, real_label, fake_label)
-
                 G_loss = self.G_loss_fn(self.inputs_dict)
                 G_loss.backward()
                 self.optimizerG.step()
 
-                # Compute rest of metrics
-                D_x = self.inputs_dict['disc_out_real'].mean().item()
-                D_G_z2 = self.inputs_dict['disc_out_fake'].mean().item()
-
-                if i % 50 == 0:
-                    print(f'[{epoch:3}/{num_epochs:3}][{i:4}/{len(self.dataloader):4}] | '
-                        f'Loss_D: {D_loss.item():.4f} | Loss_G: {G_loss.item():.4f} | '
-                        f'D(x): {D_x:.4f} D(G(z)): {D_G_z1:.4f}/{D_G_z2:.4f}')
-
+                if not (i % 50):
+                    if compute_metrics:
+                        with torch.no_grad():
+                            D_x = self.inputs_dict['disc_real'].mean().item()
+                            D_G_z2 = self.inputs_dict['disc_fake'].mean().item()
+                        metrics_str = self.compute_metrics_str()
+                        print(f'[{epoch:3}/{num_epochs:3}][{i:4}/{len(self.dataloader):4}] | '
+                              f'Loss_D: {D_loss.item():.4f} | Loss_G: {G_loss.item():.4f} | '
+                              f'D(x): {D_x:.4f} | D(G(z)): {D_G_z1:.4f}/{D_G_z2:.4f} | {metrics_str}')
+                    else:
+                        print(f'[{epoch:3}/{num_epochs:3}][{i:4}/{len(self.dataloader):4}] | '
+                              f'Loss_D: {D_loss.item():.4f} | Loss_G: {G_loss.item():.4f}')
                 self.history['D_losses'].append(D_loss.item())
                 self.history['G_losses'].append(G_loss.item())
 
-            # self.schedulerD.step(D_loss.item())
-            # self.schedulerG.step(G_loss.item())
+            if self.schedulerD is not None:
+                self.schedulerD.step(D_loss.item())
+            if self.schedulerG is not None:
+                self.schedulerG.step(G_loss.item())
+
 
             self.save_epochs(epoch)
-
             if checkpoint and epoch % checkpoint == 0:
                 self.save(f'checkpoint_{epoch}')
 
@@ -165,11 +209,9 @@ class MultiGAN(nn.Module):
         self.history = checkpoint['history']
         self.params = checkpoint['params']
 
-    # To use if config is unavailable
     @classmethod
     def from_model_path(cls, path):
         checkpoint = torch.load(path, weights_only=False)
-
         params = checkpoint['params']
         image_size = params['image_size']
         nz = params['nz']
@@ -178,24 +220,20 @@ class MultiGAN(nn.Module):
         nc = params['nc']
         lr_G = params['lr_G']
         lr_D = params['lr_D']
-
         G_loss_fn = checkpoint.get('G_loss_fn')
         D_loss_fn = checkpoint.get('D_loss_fn')
         dataset = checkpoint.get('dataset')
         dataloader = checkpoint.get('dataloader')
-
-        model = cls(
-            dataset=dataset, dataloader=dataloader,
-            image_size=image_size,nz=nz,ngf=ngf,ndf=ndf,nc=nc,lr_G=lr_G,lr_D=lr_D,
-            G_loss_fn=G_loss_fn, D_loss_fn=D_loss_fn
-        )
-
+        model = cls(dataset=dataset, dataloader=dataloader,
+                    image_size=image_size, nz=nz, ngf=ngf, ndf=ndf, nc=nc,
+                    lr_G=lr_G, lr_D=lr_D,
+                    G_loss_fn=G_loss_fn, D_loss_fn=D_loss_fn)
         model.load(path)
         return model
 
     def generate(self, num_images):
         with torch.no_grad():
-            noise = torch.randn(num_images, nz, 1, 1, device=self.device)
+            noise = torch.randn(num_images, self.params['nz'], 1, 1, device=self.device)
             gen = self.generator(noise).detach().cpu()
             return gen
 
@@ -204,7 +242,7 @@ class MultiGAN(nn.Module):
             noise = torch.randn(size * size, self.params['nz'], 1, 1, device=self.device)
             gen = self.generator(noise).detach().cpu()
             os.makedirs(path, exist_ok=True)
-            if self.dataset.extension == 'tif' or self.dataset.extension == 'tiff':
+            if self.dataset.extension in ['tif', 'tiff']:
                 if self.params['nc'] == 4:
                     plot = visualize_tif_4_channel(gen, size)
                 elif self.params['nc'] == 7:

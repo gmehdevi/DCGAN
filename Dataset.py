@@ -5,7 +5,36 @@ from torch.utils.data import Dataset
 import rasterio
 from PIL import Image
 import torchvision.transforms as transforms
+import matplotlib
+matplotlib.use('Agg')
 import matplotlib.pyplot as plt
+
+import math
+import numpy as np
+import torchvision.transforms.functional as F
+
+def random_rotate_preserve(image, max_angle=30, output_size=(256, 256)):
+
+    _, H, W = image.shape
+    
+    angle = np.random.uniform(-max_angle, max_angle)
+    theta = abs(angle)
+    
+    scale_factor_w = (W * math.cos(math.radians(theta)) + H * math.sin(math.radians(theta))) / W
+    scale_factor_h = (H * math.cos(math.radians(theta)) + W * math.sin(math.radians(theta))) / H
+    scale_factor = max(scale_factor_w, scale_factor_h)
+    
+    new_H = int(math.ceil(H * scale_factor))
+    new_W = int(math.ceil(W * scale_factor))
+    image_resized = F.resize(image, (new_H, new_W))
+    
+    image_rotated = F.rotate(image_resized, angle, expand=False)
+    
+    image_cropped = F.center_crop(image_rotated, (H, W))
+    
+    final_image = F.resize(image_cropped, output_size)
+    
+    return final_image
 
 class TiffDataset(Dataset):
     '''
@@ -17,31 +46,60 @@ class TiffDataset(Dataset):
         self.image_paths = []
         self.extension = None
 
+        # Check if images were found
+        if not os.path.exists(root):
+            raise ValueError(f"Directory {root} does not exist")
+        if len(os.listdir(root)) == 0:
+            raise ValueError(f"No images found in {root}")
+
         for root, _, files in os.walk(root):
             for file in files:
                 if file.endswith('.tif') or file.endswith('.tiff') or file.endswith('.png'):
                     self.image_paths.append((os.path.join(root, file)))
 
         self.extension = self.image_paths[0].split('.')[-1]
-        
-        # Check if all images have the same extension and are not corrupted
+
+        # Checks for images which have nodata values and removes them
+        print(f"Checking for nodata values in images")
+        count = 0
+        total = len(self.image_paths)
+        for img_path in self.image_paths:
+            if img_path.endswith(('.tif', '.tiff')):
+                with rasterio.open(img_path) as src:
+                    nodata = 0
+                    image = src.read()
+                    #if 4 channel tif
+                    if image.shape[0] == 4:
+                        if np.any(image[[0, 1, 2]] == nodata):
+                            print(f"Removing image {img_path}")
+                            self.image_paths.remove(img_path)
+                            count += 1
+                    if image.shape[0] == 7:
+                        if np.any(image[[1, 2, 3]] == nodata):
+                            print(f"Removing image {img_path}")
+                            self.image_paths.remove(img_path)
+                            count += 1
+                    src.close()
+        print(f"Removed {count} images out of {total}")
+
+        # Checks if all images have the same extension and are not corrupted
         # For some reason doesn't exclude all corrupted images
         # Some will pass the check and interrupt the training
         # libs tried: rasterio, PIL, tifffile, skimage, cv2
-        for img_path in self.image_paths:
-            if img_path.split('.')[-1] != self.extension:
-                raise ValueError("All images must have the same extension")
-            try:
-                if img_path.endswith(('.tif', '.tiff')):
-                    with rasterio.open(img_path) as src:
-                        _ = src.read()
-                        src.close()
-                elif img_path.endswith('.png'):
-                    with Image.open(img_path) as img:
-                        img.verify()
-            except Exception as e:
-                print(f"Removing corrupted image {img_path}: {e}")
-                self.image_paths.remove(img_path)
+        # for img_path in self.image_paths:
+        #     if img_path.split('.')[-1] != self.extension:
+        #         raise ValueError("All images must have the same extension")
+        #     try:
+        #         if img_path.endswith(('.tif', '.tiff')):
+        #             with rasterio.open(img_path) as src:
+        #                 _ = src.read()
+        #                 src.close()
+        #         elif img_path.endswith('.png'):
+        #             with Image.open(img_path) as img:
+        #                 img.verify()
+        #     except Exception as e:
+        #         print(f"Removing corrupted image {img_path}: {e}")
+        #         self.image_paths.remove(img_path)
 
     def __len__(self):
         return len(self.image_paths)
@@ -66,6 +124,14 @@ class TiffDataset(Dataset):
         if self.transform:
             image = self.transform(image)
 
+
+        if np.random.rand() > 0.5:
+            image = random_rotate_preserve(image, max_angle=30, output_size=(256, 256))
+        if np.random.rand() > 0.5:
+            image = transforms.functional.hflip(image)
+        if np.random.rand() > 0.5:
+            image = transforms.functional.vflip(image)
+        
         # print(f"After|min: {image.min()} max: {image.max()}")
 
         return image

@@ -1,180 +1,264 @@
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
-#https://iopscience.iop.org/article/10.1088/2632-2153/ad1f77
-
-'''
-It came to my attention various types of GANs differ mainly in the loss functions used to train the generator and discriminator.
-The following code snippet is a collection of custom loss functions that can be used to train the multiGAN model.
-
+"""
 Available Loss functions:
-...
+    - ImageBasedLoss         : L1 difference between fake and real images.
+    - LabelBasedLoss         : MSE loss based on discriminator outputs vs. target labels.
+    - OutputBasedLoss        : Loss based on matching discriminator outputs.
+    - GradientPenalty        : Interpolated gradient penalty (can be used as GP).
+    - GeneratorLoss          : Basic generator loss (BCE, with Logits)
+    - DiscriminatorLoss      : Basic discriminator loss (BCE, with Logits).
+    - MaskLoss               : Penalizes deviations of a generated mask.
+    - WassersteinDisc        : Wasserstein loss for the discriminator.
+    - WassersteinGen         : Wasserstein loss for the generator.
+    - RelLSDisc              : Least-squares relativistic loss for the discriminator.
+    - RelLSGen               : Least-squares relativistic loss for the generator.
+    - RelDisc                : Relativistic loss for the discriminator.
+    - RelGen                 : Relativistic loss for the generator.
+    - NonSaturatingGeneratorLoss : Non-saturating logistic loss for the generator.
+    - NonSaturatingDiscriminatorLoss : Non-saturating logistic loss for the discriminator.
+    - R1Regularization       : R1 gradient penalty computed on real images.
+    - ModeSeekingLoss        : Encourages diversity in generated images.
+    
+    exptected keys for inputs dictionary:
+        'disc_real'
+        'disc_fake'
+        'real_label'
+        'fake_label'
+        'real_images'
+        'fake_images'
+        'discriminator'
+        'cached_metrics'
 
-'''
-#=============================== Loss Function Wrapper ==============================
+"""
+
+#=============================== Basic Loss Functions ==============================
 
 class ImageBasedLoss(nn.Module):
-    '''
-        Loss function based on the difference between generated and real images.
-    '''
+    """
+    Loss based on the difference between fake and real images.
+    """
     def __init__(self, loss_fn=nn.L1Loss()):
         super().__init__()
         self.loss_fn = loss_fn
 
-    def forward(self, generated_images, real_images):
-        return self.loss_fn(generated_images, real_images)
+    def forward(self, inputs):
+        return self.loss_fn(inputs["fake_images"], inputs["real_images"])
 
 class LabelBasedLoss(nn.Module):
-    '''
-        Loss function based on the labels of the real and fake images.
-    '''
+    """
+    Loss based on discriminator outputs versus target labels.
+    """
     def __init__(self, loss_fn=nn.MSELoss()):
         super().__init__()
         self.loss_fn = loss_fn
 
-    def forward(self, disc_output_real, disc_output_fake, real_label, fake_label):
-        return self.loss_fn(disc_output_real, disc_output_fake, real_label, fake_label)
+    def forward(self, inputs):
+        loss_real = self.loss_fn(inputs["disc_real"], inputs["real_label"])
+        loss_fake = self.loss_fn(inputs["disc_fake"], inputs["fake_label"])
+        return loss_real + loss_fake
 
 class OutputBasedLoss(nn.Module):
-    '''
-        Loss function based on the output of the discriminator.
-    '''
+    """
+    Loss based on matching the outputs of the discriminator.
+    """
     def __init__(self, loss_fn=nn.MSELoss()):
         super().__init__()
         self.loss_fn = loss_fn
 
-    def forward(self, disc_output_real, disc_output_fake):
-        return self.loss_fn(disc_output_real, disc_output_fake)
+    def forward(self, inputs):
+        return self.loss_fn(inputs["disc_real"], inputs["disc_fake"])
 
 class GradientPenalty(nn.Module):
-    '''
-        Gradient penalty loss function.
-    '''
+    """
+    Interpolated gradient penalty loss.
+    """
     def __init__(self, lambda_gp=10, device='cuda'):
         super().__init__()
         self.lambda_gp = lambda_gp
         self.device = device
-        
-    def forward(self, discriminator, real_samples, fake_samples):
-        # After loading real images and generating fake images
+
+    def forward(self, inputs):
+        discriminator = inputs["discriminator"]
+        real_samples = inputs["real_images"]
         batch_size = real_samples.size(0)
         epsilon = torch.rand(batch_size, 1, 1, 1, device=self.device, requires_grad=True)
-
+        # Use fake_images if provided, else fallback to real_samples.
+        fake_samples = inputs.get("fake_images", real_samples)
         interpolated = epsilon * real_samples + (1 - epsilon) * fake_samples
         interpolated.requires_grad_(True)
-
-        interpolated_validity = discriminator(interpolated)
-
+        validity = discriminator(interpolated)
+        grad_outputs = torch.ones_like(validity, device=self.device)
         gradients = torch.autograd.grad(
-            outputs=interpolated_validity,
+            outputs=validity,
             inputs=interpolated,
-            grad_outputs=torch.ones_like(interpolated_validity, device=self.device),
+            grad_outputs=grad_outputs,
             create_graph=True,
             retain_graph=True,
             only_inputs=True
         )[0]
-
         gradients = gradients.view(batch_size, -1)
         gradient_norm = gradients.norm(2, dim=1)
-        gradient_penalty = self.lambda_gp * ((gradient_norm - 1) ** 2).mean()
+        return self.lambda_gp * ((gradient_norm - 1) ** 2).mean()
 
-        return gradient_penalty
-
-
-class LossWrapper(nn.Module):
-    """
-    Wrapper to combine multiple loss functions with different weights.
-    """
-    def __init__(self, loss_functions, weights):
-        super().__init__()
-        assert len(loss_functions) == len(weights), "Number of loss functions must match number of weights."
-        self.loss_functions = loss_functions
-        self.weights = weights
-
-    def forward(self, inputs_dict):
-        total_loss = 0
-        for loss_fn, weight in zip(self.loss_functions, self.weights):
-            if isinstance(loss_fn, LabelBasedLoss):
-                total_loss += weight * loss_fn(inputs_dict['disc_out_real'], inputs_dict['disc_out_fake'],
-                                               inputs_dict['real_label'], inputs_dict['fake_label'])
-            elif isinstance(loss_fn, ImageBasedLoss):
-                total_loss += weight * loss_fn(inputs_dict['fake_images'], inputs_dict['real_images'])
-            elif isinstance(loss_fn, OutputBasedLoss):
-                total_loss += weight * loss_fn(inputs_dict['disc_out_real'], inputs_dict['disc_out_fake'])
-            elif isinstance(loss_fn, GradientPenalty):
-                total_loss += weight * loss_fn(inputs_dict['discriminator'], inputs_dict['real_images'], inputs_dict['fake_images'])
-            elif isinstance(loss_fn, GeneratorLoss):
-                total_loss += weight * loss_fn(inputs_dict['disc_out_fake'], inputs_dict['real_label'])
-        return total_loss
-
-#=============================== Custom Loss Functions ==============================
 
 class GeneratorLoss(nn.Module):
-    '''
-        Bacisc loss function for the generator.
-    '''
+    """
+    Basic generator loss (e.g. using BCE).
+    """
     def __init__(self, loss_fn=nn.BCELoss()):
         super().__init__()
         self.loss_fn = loss_fn
 
-    def forward(self, discriminator_output, labels):
-        return self.loss_fn(discriminator_output, labels)
+    def forward(self, inputs):
+        return self.loss_fn(inputs["disc_fake"], inputs["real_label"])
 
+class DiscriminatorLoss(nn.Module):
+    """
+    Basic discriminator loss (e.g. using BCE).
+    """
+    def __init__(self, loss_fn=nn.BCELoss()):
+        super().__init__()
+        self.loss_fn = loss_fn
 
-# Could potentially adapt to use different loss functions for real and fake images
-class DiscriminatorLoss(LabelBasedLoss):
-    '''
-        Basic loss function for the discriminator. Computes the loss for real and fake images.
-    '''
-    def forward(self, disc_out_real, disc_out_fake, real_label, fake_label):
-        loss_real = self.loss_fn(disc_out_real, real_label)
-        loss_fake = self.loss_fn(disc_out_fake, fake_label)
+    def forward(self, inputs):
+        loss_real = self.loss_fn(inputs["disc_real"], inputs["real_label"])
+        loss_fake = self.loss_fn(inputs["disc_fake"], inputs["fake_label"])
         return loss_real + loss_fake
 
-
-class MaskLoss(ImageBasedLoss):
-    '''
-        Type of image loss that only punishes the generator for not generating values in mask between 0 and 1.
-    '''
+class MaskLoss(nn.Module):
+    """
+    Loss that penalizes deviations in a generated mask.
+    """
     def __init__(self, loss_fn=nn.L1Loss(), mask_index=0):
-        super().__init__(loss_fn)
+        super().__init__()
+        self.loss_fn = loss_fn
         self.mask_index = mask_index
     
-    def forward(self, generated_images, real_images):
-        mask = generated_images[:, self.mask_index]
+    def forward(self, inputs):
+        mask = inputs["fake_images"][:, self.mask_index]
         return self.loss_fn(mask, torch.round(mask))
 
+# Wasserstein losses
+class WassersteinDisc(nn.Module):
+    def forward(self, inputs):
+        return inputs["disc_fake"].mean() - inputs["disc_real"].mean()
 
-# WGAN-GP
-class WassersteinDisc(OutputBasedLoss):
-    def forward(self, disc_output_real, disc_output_fake):
-        return disc_output_fake.mean() - disc_output_real.mean()
+class WassersteinGen(nn.Module):
+    def forward(self, inputs):
+        return -inputs["disc_fake"].mean()
 
+# Relativistic Least-Squares losses
+class RelLSDisc(nn.Module):
+    def forward(self, inputs):
+        return (torch.mean((inputs["disc_real"] - torch.mean(inputs["disc_fake"]) - 1)**2) +
+                torch.mean((inputs["disc_fake"] - torch.mean(inputs["disc_real"]) + 1)**2)) / 2
 
-class WassersteinGen(OutputBasedLoss):
-    def forward(self, disc_output_fake, disc_output_real):
-        return -disc_output_fake.mean()
+class RelLSGen(nn.Module):
+    def forward(self, inputs):
+        return (torch.mean((inputs["disc_fake"] - torch.mean(inputs["disc_real"]) - 1)**2) +
+                torch.mean((inputs["disc_real"] - torch.mean(inputs["disc_fake"]) + 1)**2)) / 2
 
-# RALSGAN
-class RelLSDisc(OutputBasedLoss):
-    def forward(self, disc_output_real, disc_output_fake):
-        return (torch.mean((disc_output_real - torch.mean(disc_output_fake) - 1)**2) +
-                torch.mean((disc_output_fake - torch.mean(disc_output_real) + 1)**2)) / 2
+# Relativistic losses (using MSE)
+class RelDisc(nn.Module):
+    def __init__(self, loss_fn=nn.MSELoss()):
+        super().__init__()
+        self.loss_fn = loss_fn
 
-class RelLSGen(OutputBasedLoss):
+    def forward(self, inputs):
+        return (torch.mean((inputs["disc_real"] - torch.mean(inputs["disc_fake"]) - inputs["real_label"])**2) +
+                torch.mean((inputs["disc_fake"] - torch.mean(inputs["disc_real"]) + inputs["fake_label"])**2)) / 2
 
-    def forward(self, disc_output_real, disc_output_fake):
-        return (torch.mean((disc_output_fake - torch.mean(disc_output_real) - 1)**2) +
-                torch.mean((disc_output_real - torch.mean(disc_output_fake) + 1)**2)) / 2
+class RelGen(nn.Module):
+    def __init__(self, loss_fn=nn.MSELoss()):
+        super().__init__()
+        self.loss_fn = loss_fn
 
-# RAGAN
-class RelDisc(LabelBasedLoss):
-    def forward(self, disc_output_real, disc_output_fake, real_label, fake_label):
-        return (torch.mean((disc_output_real - torch.mean(disc_output_fake) - real_label)**2) +
-                torch.mean((disc_output_fake - torch.mean(disc_output_real) + fake_label)**2)) / 2
+    def forward(self, inputs):
+        return (torch.mean((inputs["disc_fake"] - torch.mean(inputs["disc_real"]) - inputs["fake_label"])**2) +
+                torch.mean((inputs["disc_real"] - torch.mean(inputs["disc_fake"]) + inputs["real_label"])**2)) / 2
 
-class RelGen(LabelBasedLoss):
+# Mode Seeking Loss to encourage diversity
+class ModeSeekingLoss(nn.Module):
+    def __init__(self, lambda_ms=1.0):
+        super().__init__()
+        self.lambda_ms = lambda_ms
+        
+    def forward(self, inputs):
+        # Expects additional keys: "z1", "z2", "gen_img1", "gen_img2"
+        z1, z2 = inputs["z1"], inputs["z2"]
+        gen_img1, gen_img2 = inputs["gen_img1"], inputs["gen_img2"]
+        img_diff = torch.mean(torch.abs(gen_img1 - gen_img2))
+        latent_diff = torch.mean(torch.abs(z1 - z2))
+        return self.lambda_ms * img_diff / (latent_diff + 1e-5)
 
-    def forward(self, disc_output_real, disc_output_fake, real_label, fake_label):
-        return (torch.mean((disc_output_fake - torch.mean(disc_output_real) - fake_label)**2) +
-                torch.mean((disc_output_real - torch.mean(disc_output_fake) + real_label)**2)) / 2
+#=============================== New Loss Functions ==============================
+
+class NonSaturatingGeneratorLoss(nn.Module):
+    """
+    Non-saturating logistic loss for the generator:
+        loss = mean( softplus( - D(G(z)) ) )
+    """
+    def forward(self, inputs):
+        return torch.mean(F.softplus(-inputs["disc_fake"]))
+
+class NonSaturatingDiscriminatorLoss(nn.Module):
+    """
+    Non-saturating logistic loss for the discriminator:
+        loss = mean( softplus( - D(real) ) ) + mean( softplus( D(fake) ) )
+    """
+    def forward(self, inputs):
+        loss_real = torch.mean(F.softplus(-inputs["disc_real"]))
+        loss_fake = torch.mean(F.softplus(inputs["disc_fake"]))
+        return loss_real + loss_fake
+
+class R1Regularization(nn.Module):
+    """
+    R1 regularization computed on real images:
+        R1 = lambda_r1 * E[||grad D(real)||^2]
+    """
+    def __init__(self, lambda_r1=10.0, device='cuda'):
+        super().__init__()
+        self.lambda_r1 = lambda_r1
+        self.device = device
+
+    def forward(self, inputs):
+        discriminator = inputs["discriminator"]
+        real_images = inputs["real_images"]
+        real_images.requires_grad_(True)
+        real_out = discriminator(real_images)
+        grad_outputs = torch.ones_like(real_out, device=self.device)
+        gradients = torch.autograd.grad(
+            outputs=real_out,
+            inputs=real_images,
+            grad_outputs=grad_outputs,
+            create_graph=True,
+            retain_graph=True,
+            only_inputs=True
+        )[0]
+        gradients = gradients.view(real_images.size(0), -1)
+        gradient_norm = gradients.norm(2, dim=1)
+        return self.lambda_r1 * ((gradient_norm - 1) ** 2).mean()
+
+#=============================== Loss Wrapper ==============================
+
+class LossWrapper(nn.Module):
+    """
+    Wrapper to combine multiple loss functions.
+    Each loss function must accept a unified inputs dictionary and return a scalar.
+    """
+    def __init__(self, loss_functions, weights):
+        """
+        loss_functions: list of nn.Module loss functions.
+        weights: list of scalars (one per loss function).
+        """
+        super().__init__()
+        assert len(loss_functions) == len(weights), "Mismatch between number of losses and weights."
+        self.loss_functions = nn.ModuleList(loss_functions)
+        self.weights = weights
+
+    def forward(self, inputs):
+        return sum(w * loss_fn(inputs) for loss_fn, w in zip(self.loss_functions, self.weights))
+

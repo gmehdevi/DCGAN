@@ -9,13 +9,18 @@ from PIL import Image
 #https://earth.esa.int/eogateway/documents/20142/37627/GEOSAT-2-Imagery-User-Guide.pdf
 
 
-images_folder = '/media/pheuw/TOSHIBA/Kurovec_data/snimky_patch_256_norm'
+images_folder = '/mnt/Gabriel/Kurovec_data/snimky_patch_256_norm'
 
-mask_folder = '/media/pheuw/TOSHIBA/Kurovec_data/maska_patch_256'
+mask_folder = '/mnt/Gabriel/Kurovec_data/maska_patch_256'
 
-output_image_folder_7_channel = '/media/pheuw/TOSHIBA/Kurovec_data/snimky_s_mask_patch_256_7_channel'
+# To add to current dataset needs to be normalized with the other images
+input_4_channel_folder = '/home/bob/SpaceTrees/Kurovec_data/new_patches_4_channel'
 
-output_image_folder_4_channel = '/media/pheuw/TOSHIBA/Kurovec_data/snimky_s_mask_patch_256_4_channel'
+output_image_folder_7_channel = '/mnt/Gabriel/Kurovec_data/snimky_s_mask_patch_256_7_channel'
+
+output_image_folder_4_channel = '/mnt/Gabriel/Kurovec_data/snimky_s_mask_patch_256_4_channel'
+
+
 
 def save_combined_RGB_image_mask(image_path, mask_path, output_path):
     '''
@@ -96,10 +101,6 @@ def convert_6_channel_to_png(image_path, output_path):
                 meta = src.meta
     except:
         print(f"Error reading {image_path}")
-        return
-    
-    if meta['count'] != 6:
-        print(f"Image {image_path} does not have 6 channels")
         return
     
     image = image[[3, 2, 1], :, :]
@@ -190,11 +191,11 @@ def process_and_save_channels(image_path, mask_path, rgbm_channel_path, seven_ch
         dst.write(seven_channel_image)
 
 
-def find_total_bounds(image_folder):
+def find_total_bounds(image_folder, n_channels=6):
     # Decided to normalize before training on the images for efficiency reasons
     # Calculate the bounds for normalization
-    # Assumes that the images should be normalized according the max and min values of each channel speerately
-    total_bounds = [(float('inf'), 0)] * 6
+    # Assumes that the images should be normalized according the max and min values of each channel seperately
+    total_bounds = [(float('inf'), 0)] * n_channels
     for image_filename in os.listdir(images_folder):
         if image_filename.endswith(".tif"):
             image_path = os.path.join(images_folder, image_filename)
@@ -210,7 +211,7 @@ def find_total_bounds(image_folder):
             for i in range(image.shape[0]):
                 tmp_bounds.append((image[i].min(), image[i].max()))
 
-            for i in range(len(tmp_bounds)): # 6 channels
+            for i in range(len(tmp_bounds)):
                 total_bounds[i] = (min(total_bounds[i][0], tmp_bounds[i][0]), max(total_bounds[i][1], tmp_bounds[i][1]))
     
     total_bounds.append((0, 1)) # append maks bounds
@@ -225,17 +226,17 @@ if __name__ == "__main__":
     if not os.path.exists(output_image_folder_4_channel):
         os.makedirs(output_image_folder_4_channel)
     
-    # total_bounds = find_total_bounds(images_folder)
-    # print(f"Normalizng with bounds: {total_bounds}")
+    total_bounds = find_total_bounds(images_folder, n_channels=6) 
+    print(f"Normalizng with bounds: {total_bounds}")
     # Precomputed bounds for the dataset
     # total_bounds = [(0, 64457), (0, 11128), (0, 11097), (0, 11224), (0, 11099), (0, 11049), (0, 1)]
-    total_bounds = [[-1.0,         4.1159487],
-                    [-1.0,         5.412214 ],
-                    [-1.0,         5.742918 ],
-                    [-1.0,         6.850036 ],
-                    [-1.0,         3.9323034],
-                    [-1.0,         3.3860989],
-                    [ 0.0,         1.0      ]]
+    # total_bounds = [[-1.0,         4.1159487],
+    #                 [-1.0,         5.412214 ],
+    #                 [-1.0,         5.742918 ],
+    #                 [-1.0,         6.850036 ],
+    #                 [-1.0,         3.9323034],
+    #                 [-1.0,         3.3860989],
+    #                 [ 0.0,         1.0      ]]
     
     for image_filename in os.listdir(images_folder):
         if image_filename.endswith(".tif"):
@@ -250,7 +251,3 @@ if __name__ == "__main__":
             except Exception as e:
                 print(f"Error processing {image_filename}: {e}")
                 continue
-            
-        
-
-    
