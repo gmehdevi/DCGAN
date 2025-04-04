@@ -6,10 +6,14 @@ MultiGAN is a flexible and modular framework designed to facilitate training and
 ## Usage
 
 ### Training
-To train a GAN model, use the following command:
+To train, or resume the training of a GAN model, use the following commands:
 
 ```bash
 python main.py train --config path_to_config.ini --model_path path_to_save_model.pth
+```
+
+```bash
+python main.py train --config path_to_config.ini --load_checkpoint path_to_saved_model.pth
 ```
 
 - `--config`: (Required) Path to the `.ini` configuration file specifying hyperparameters and settings.
