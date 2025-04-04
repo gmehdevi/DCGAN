@@ -52,7 +52,7 @@ class MultiGAN(nn.Module):
 
         self.generator.apply(weights_init)
         self.discriminator.apply(weights_init)
-        # Note: discriminator uses lr_D, generator uses lr_G.
+
         self.optimizerD = optim.Adam(self.discriminator.parameters(), lr=lr_D, betas=(beta1, beta2))
         self.optimizerG = optim.Adam(self.generator.parameters(), lr=lr_G, betas=(beta1, beta2))
 
@@ -75,15 +75,7 @@ class MultiGAN(nn.Module):
 
 
     def compute_metrics_str(self):
-        """
-        Computes and returns a string representation of the metrics that are relevant
-        to the current loss functions. It always includes discriminator means. Additionally,
-        if the auto-detect function finds that the discriminator loss uses a Wasserstein loss,
-        then the Wasserstein distance ("Wd") is included. If it uses a GradientPenalty, then
-        the gradient penalty ("gp") is included. In either case, the average gradient norm ("grad_norm")
-        is also printed.
-        """
-        relevant = ['disc_means']  # always show basic discriminator means
+        relevant = ['disc_means']
         detected = auto_detect_metric_key(self.D_loss_fn)
         if detected == "Wd":
             relevant.append("Wd")
@@ -104,9 +96,6 @@ class MultiGAN(nn.Module):
         return " | ".join(metric_strs)
 
     def detect_metric_key(self):
-        """
-        Auto-detect a relevant metric key based on the discriminator loss functions.
-        """
         if hasattr(self.D_loss_fn, "loss_functions"):
             for lf in self.D_loss_fn.loss_functions:
                 if lf.__class__.__name__.startswith("Wasserstein"):

@@ -177,24 +177,23 @@ if __name__ == '__main__':
     from Generators import AttnResGenerator as Generator
     from Discriminators import AttnResDiscriminator as Discriminator
 
-    from Generators import AttnResGeneratorV2 as Generator
-    from Discriminators import AttnResDiscriminatorV2 as Discriminator
+    # from Generators import AttnResGeneratorV2 as Generator
+    # from Discriminators import AttnResDiscriminatorV2 as Discriminator
 
-    from Generators import UpsampleResGenerator as Generator
-    from Discriminators import SNAttnDiscriminator as Discriminator
+    # from Generators import UpsampleResGenerator as Generator
+    # from Discriminators import SNAttnDiscriminator as Discriminator
 
-    from Generators import StyleGAN2Generator as Generator
-    from Discriminators import StyleGAN2Discriminator as Discriminator
+    # from Generators import StyleGAN2Generator as Generator
+    # from Discriminators import StyleGAN2Discriminator as Discriminator
 
-    from Generators import EBigGANGenerator as Generator
-    from Discriminators import EBigGANDiscriminator as Discriminator
+    # from Generators import EBigGANGenerator as Generator
+    # from Discriminators import EBigGANDiscriminator as Discriminator
 
-    from Generators import ResUpAttnGenerator as Generator
-    from Discriminators import EBigGANDiscriminator as Discriminator
+    # from Generators import ResUpAttnGenerator as Generator
+    # from Discriminators import EBigGANDiscriminator as Discriminator
 
-    from Generators import StyleGAN2Generator as Generator
-    from Discriminators import StableDiscriminator as Discriminator
-
+    # from Generators import StyleGAN2Generator as Generator
+    # from Discriminators import StableDiscriminator as Discriminator
 
     model = MultiGAN(Generator, Discriminator, dataset, dataloader,
                 image_size, nz, ngf, ndf, nc, lr_G, lr_D,

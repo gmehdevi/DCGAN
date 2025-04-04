@@ -217,7 +217,7 @@ class AttnResDiscriminatorV2(nn.Module):
 class SNAttnDiscriminator(nn.Module):
     def __init__(self, image_size, ndf, nc, use_sigmoid=True, dropout=0.0):
         super(SNAttnDiscriminator, self).__init__()
-        num_layers = int(np.log2(image_size)) - 2
+        num_layers = int(np.log2(image_size)) - 3
         layers = [
             nn.utils.spectral_norm(nn.Conv2d(nc, ndf, 4, 2, 1)),
             nn.LeakyReLU(0.2, inplace=False),

@@ -162,9 +162,6 @@ def inception_score(images, device, batch_size=50, splits=10):
 
 
 def wasserstein_distance_metric(inputs_dict):
-    """
-    Compute a Wasserstein distance–like metric.
-    """
     return inputs_dict['disc_out_real'].mean().item() - inputs_dict['disc_out_fake'].mean().item()
 
 def gradient_penalty_metric(inputs_dict):

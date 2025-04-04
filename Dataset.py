@@ -125,8 +125,8 @@ class TiffDataset(Dataset):
             image = self.transform(image)
 
 
-        if np.random.rand() > 0.5:
-            image = random_rotate_preserve(image, max_angle=30, output_size=(256, 256))
+        # if np.random.rand() > 0.5:
+        #     image = random_rotate_preserve(image, max_angle=30, output_size=(256, 256))
         if np.random.rand() > 0.5:
             image = transforms.functional.hflip(image)
         if np.random.rand() > 0.5:
