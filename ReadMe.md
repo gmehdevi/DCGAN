@@ -1,87 +1,87 @@
-# MultiGAN
+# MultiGAN — GAN Experimentation Framework
 
-## Overview
-MultiGAN is a flexible and modular framework designed to facilitate training and image generation using various Generative Adversarial Network (GAN) architectures. Users can combine custom generators, discriminators, and loss functions, enabling extensive experimentation and fine-tuning.
+A PyTorch framework for experimenting with satellite image generation through interchangeable generators, discriminators, loss functions and training settings.
 
-## Usage
+The framework was used to augment a limited bark beetle training dataset. Mixing generated and original data in suitable proportions reduced manual mask labelling time and improved the recognition model's generalisation.
 
-### Training
-To train, or resume the training of a GAN model, use the following commands:
+![GAN augmentation workflow: original satellite imagery trains configurable GANs, generated samples are inspected, and selected synthetic examples supplement data for a separate bark beetle recognition model.](docs/images/overview.svg)
 
-```bash
-python main.py train --config path_to_config.ini --model_path path_to_save_model.pth
-```
+*Illustrative workflow; the recognition model is a downstream use of the generated data.*
 
-```bash
-python main.py train --config path_to_config.ini --load_checkpoint path_to_saved_model.pth
-```
+## What it provides
 
-- `--config`: (Required) Path to the `.ini` configuration file specifying hyperparameters and settings.
-- `--model_path`: (Optional) Path to save the trained model. If omitted, the model is saved with a timestamp.
+- Separate architecture, loss and training modules for comparing configurations.
+- TIFF and PNG dataset loading, including multichannel imagery.
+- Dataset preparation helpers for combining imagery with mask channels.
+- Training checkpoints, loss histories, discriminator statistics and generated sample grids.
+- Image generation from a saved model.
 
-Example `.ini` configuration file (`config.ini`):
+![Saved training sample](training_sample.png)
 
-```ini
-[params]
-dataroot = /path/to/dataset
-workers = 6
-batch_size = 64
-image_size = 256
-nc = 3
-nz = 100
-ngf = 64
-ndf = 64
-num_epochs = 100
-lr_G = 0.0002
-lr_D = 0.0002
-beta1 = 0.5
-beta2 = 0.999
-disc_iters = 1
-label_noise = 0
-use_wandb = False
-```
+## Setup
 
-### Generation
-Generate new images using a trained GAN:
+Run commands from the repository root:
 
 ```bash
-python main.py generate --model_path path_to_trained_model.pth --image_path ./output_images --num_images 64
+python -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
 ```
 
-- `--model_path`: (Required) Path to the saved trained model (`.pth` file).
-- `--image_path`: (Optional) Directory to save generated images. If omitted, a dialog will prompt you to choose a directory.
-- `--num_images`: (Optional) Number of images to generate. Default is 64.
+The current command-line entry point calls `torch.cuda.init()` before processing its arguments, so it requires a working CUDA-enabled PyTorch environment. Python also needs Tkinter support for the optional output-directory dialog.
 
-## Customizing GAN Architecture
-You can customize your GAN by editing the imports in `main.py`. Select the desired generator and discriminator from the provided implementations:
+Datasets and trained checkpoints are supplied separately.
 
-```python
-# Example usage
-from Generators import StyleGAN2Generator as Generator
-from Discriminators import StyleGAN2Discriminator as Discriminator
-```
+## Configure an experiment
 
-## Loss Functions
-Loss functions can be customized similarly in `main.py`:
+Edit [`config.ini`](config.ini) to set `dataroot`, image size, channel count, latent size, batch size, learning rates and training duration. The channel count must match the input data.
 
-```python
-from LossFunctions import LossWrapper, DiscriminatorLoss, GeneratorLoss
+Select the generator, discriminator and loss combination in [`main.py`](main.py). These choices are made in code; the INI file controls their numeric parameters. The last active assignment wins when several example configurations are uncommented.
 
-D_loss_fn = LossWrapper([DiscriminatorLoss(nn.BCELoss())], [1.0])
-G_loss_fn = LossWrapper([GeneratorLoss(nn.BCELoss())], [1.0])
-```
+Keep the discriminator output activation consistent with the chosen loss. The entry point currently selects the attention/residual architecture pair and binary cross-entropy losses.
 
-Advanced loss configurations such as Wasserstein GAN with gradient penalty (WGAN-GP) and Relativistic Average Least Squares GAN (RaLSGAN) are also supported.
+## Train or resume
 
-## Additional Options
-- Plot utilities for previewing generated images and training metrics.
-- Learning rate schedulers (`plateau`, `cyclic`).
-- Training checkpoints and metrics tracking.
-
-
-Install dependencies:
 ```bash
-pip install -r requirements.txt
+python main.py train \
+  --config config.ini \
+  --model_path model.pth \
+  --plot_history
 ```
 
+```bash
+python main.py train \
+  --config config.ini \
+  --load_checkpoint model.pth \
+  --model_path continued_model.pth
+```
 
+Checkpoints contain generator and discriminator weights, optimiser states, training history and model parameters. Use the same architecture and compatible dimensions when loading a checkpoint.
+
+## Generate images
+
+```bash
+mkdir -p generated_images
+python main.py generate \
+  --config config.ini \
+  --model_path model.pth \
+  --image_path generated_images \
+  --num_images 64
+```
+
+The current CLI still loads the configured dataset in generation mode, and uses its extension when saving generated images. Supplying an existing output directory avoids the directory-selection dialog.
+
+**Current export limitation:** the TIFF branch in `Dataset.save_img` refers to an undefined `tiff` name; `.tiff` output is not handled by that function either. PNG has an implemented save path. TIFF export needs correcting before that workflow can be reproduced.
+
+## Code map
+
+| Module | Purpose |
+|---|---|
+| `Generators.py`, `Discriminators.py`, `Layers.py` | Network components |
+| `LossFunctions.py` | Loss terms and weighted composition |
+| `MultiGAN.py` | Training, checkpoints and generation |
+| `Dataset.py` | Image loading, augmentation and visualisation |
+| `CreateDatasets.py` | Image/mask dataset preparation helpers |
+| `utils.py` | Monitoring and plotting utilities |
+
+The implementation builds on the [PyTorch DCGAN tutorial](https://pytorch.org/tutorials/beginner/dcgan_faces_tutorial.html), acknowledged in `MultiGAN.py`.
